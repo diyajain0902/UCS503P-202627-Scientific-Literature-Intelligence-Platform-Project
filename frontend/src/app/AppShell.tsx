@@ -29,17 +29,6 @@ const TITLES: Record<View, string> = {
   settings: 'Settings',
 }
 
-const AMBIENT_KEY = 'slip.ambient'
-
-function useAmbient(): [boolean, (on: boolean) => void] {
-  const [on, setOn] = useState(() => window.localStorage.getItem(AMBIENT_KEY) !== 'off')
-  const set = useCallback((next: boolean) => {
-    window.localStorage.setItem(AMBIENT_KEY, next ? 'on' : 'off')
-    setOn(next)
-  }, [])
-  return [on, set]
-}
-
 interface Props {
   view: View
   onNavigate: (view: View) => void
@@ -56,7 +45,6 @@ export function AppShell({ view, onNavigate, onLanding, initialAddOpen = false }
   const [askVisited, setAskVisited] = useState(view === 'ask')
   const [compareSeed, setCompareSeed] = useState<CompareSeed | null>(null)
   const [historyOpen, setHistoryOpen] = useState<string | null>(null)
-  const [ambient, setAmbient] = useAmbient()
   const nextId = useRef(1)
 
   if (view === 'ask' && !askVisited) setAskVisited(true)
@@ -76,13 +64,6 @@ export function AppShell({ view, onNavigate, onLanding, initialAddOpen = false }
 
   return (
     <div className="app">
-      {ambient && (
-        <div className="ambient" aria-hidden="true">
-          <span className="blob-1" />
-          <span className="blob-2" />
-          <span className="blob-3" />
-        </div>
-      )}
       <aside className="sidebar">
         <nav className="sidebar-panel" aria-label="Main">
           <Wordmark onClick={onLanding} />
@@ -163,7 +144,7 @@ export function AppShell({ view, onNavigate, onLanding, initialAddOpen = false }
         )}
         {view === 'compare' && <CompareView refreshKey={version} seed={compareSeed} />}
         {view === 'history' && <HistoryView refreshKey={version} openId={historyOpen} />}
-        {view === 'settings' && <SettingsView ambient={ambient} onAmbientChange={setAmbient} />}
+        {view === 'settings' && <SettingsView />}
       </main>
 
       {addOpen && <AddPapersModal onClose={() => setAddOpen(false)} onImported={changed} />}

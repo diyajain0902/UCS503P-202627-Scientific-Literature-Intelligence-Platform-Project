@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from sqlalchemy import ColumnElement, and_, extract, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.errors import NotFoundError
-from app.db.models import Answer, Chunk, Document, IngestionJob, Paper
+from app.core.errors import InvalidInputError, NotFoundError
+from app.db.models import Answer, Chunk, Document, IngestionJob, Paper, PaperSource
 from app.ingestion.storage import FileStore
 
 
@@ -96,6 +96,35 @@ class CorpusService:
         if not found:
             raise NotFoundError(f"paper {paper_id} not found")
         return found[0]
+
+    def update_metadata(
+        self,
+        paper_id: uuid.UUID,
+        *,
+        title: str | None,
+        authors: list[str] | None,
+        abstract: str | None,
+    ) -> PaperSummary:
+        """Edit title/authors/abstract on an uploaded paper (FR-16).
+
+        arXiv metadata is canonical (fetched from arXiv at import time) and not user-editable here.
+        """
+        with self._sessions() as session:
+            paper = session.get(Paper, paper_id)
+            if paper is None:
+                raise NotFoundError(f"paper {paper_id} not found")
+            if paper.source != PaperSource.UPLOAD:
+                raise InvalidInputError(
+                    "only uploaded papers' metadata can be edited; arXiv metadata is canonical"
+                )
+            if title is not None:
+                paper.title = title
+            if authors is not None:
+                paper.authors = authors
+            if abstract is not None:
+                paper.abstract = abstract
+            session.commit()
+        return self.get_paper(paper_id)
 
     def delete_paper(self, paper_id: uuid.UUID) -> None:
         """Delete a paper with its document, chunks, and stored file (AC-07.3, AC-16.2).

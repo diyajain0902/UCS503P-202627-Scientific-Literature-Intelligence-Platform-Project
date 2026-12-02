@@ -2,6 +2,41 @@
 
 Newest first. Record facts only: what changed, commands run, actual results.
 
+## 2026-12-02 — UX pass: drop decorative ambient background, close two FR-16/FR-23 gaps
+
+Requested: remove the dashboard's decorative "ambient background" (floating gradient blobs — a generic
+AI-generated-UI pattern unrelated to any requirement) and add genuinely useful features, scoped to gaps already
+documented in `docs/release/mvp-known-limitations.md` rather than new, undiscussed scope.
+
+**Delivered:**
+- Removed the `.ambient`/`.blob-1..3` full-page background (`frontend/src/app/AppShell.tsx`,
+  `frontend/src/styles/shell.css`) and the now-pointless "Appearance → Ambient background" toggle in
+  `SettingsView.tsx`. The landing page's decorative hero animation (`HeroStage.tsx`) was left as is — it was not
+  in scope.
+- FR-23: `GET /api/v1/settings` now also reports `search_mode`, `reranker_model`, `reranker_enabled`; shown in
+  `SettingsView.tsx`. Closes the "Settings view does not show the search mode or reranker model" limitation.
+- FR-16: uploaded papers (no arXiv metadata at import) can now have title/authors/abstract edited in the paper
+  drawer. New `PATCH /api/v1/papers/{id}` (`PaperMetadataUpdate` schema, `CorpusService.update_metadata`);
+  rejected with 422 for arXiv-sourced papers (their metadata stays canonical, fetched from arXiv at import).
+  Closes the "Uploaded papers have no author or abstract metadata" limitation.
+- Updated `docs/requirements/requirements-traceability-matrix.md` (FR-16, FR-23 rows) and
+  `docs/release/mvp-known-limitations.md` (both rows removed, resolution noted).
+
+**Commands and results (backend, real PostgreSQL + pgvector in Docker, `slip_test` DB):**
+`uv run ruff check .` → all checks passed. `uv run ruff format --check .` → 85 files already formatted.
+`uv run mypy app` → success, no issues in 50 source files. `uv run pytest -m "integration and not real_model"`
+→ **81 passed**. `uv run pytest -m "not integration"` → **145 passed, 7 skipped** (stack-e2e needs a running
+stack), **3 failed** (`test_qa_ollama.py`, pre-existing: Ollama was not running on this machine during the run —
+unrelated to this change).
+
+**Commands and results (frontend):** `npm run lint` clean. `npm run typecheck` clean. `npm test` → **44 passed**.
+
+**Manual verification** (browser pane, backend on real PostgreSQL, no Ollama running): dashboard renders with a
+flat background (no blobs); Settings shows `Search mode: hybrid_rerank` and `Reranker:
+cross-encoder/ms-marco-MiniLM-L-6-v2`; uploaded a PDF via the API, opened its drawer, used "Edit" to set a title,
+authors and abstract — saved and reflected immediately in both the drawer and the library card; deleted the test
+paper afterward.
+
 ## 2026-11-27 — Frontend redesign (branches `feature/frontend-redesign`, `fix/self-hosted-fonts-csp`)
 
 Implemented the design handoff "Dashboard v2" and landing page inside `frontend/` only. No backend, Docker, eval or

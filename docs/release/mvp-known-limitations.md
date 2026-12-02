@@ -3,6 +3,10 @@
 As of the MVP acceptance (2026-10-09). Each item names its evidence. None blocks the core user journeys; all must be
 disclosed with the submission.
 
+Resolved since acceptance (2026-12-02): "Uploaded papers have no author or abstract metadata" (now editable;
+`PATCH /api/v1/papers/{id}`, FR-16) and "Settings view does not show the search mode or reranker model" (now in
+`/settings`, FR-23). See `docs/requirements/requirements-traceability-matrix.md`.
+
 ## Answer quality and evaluation
 
 | Limitation | Evidence | Future work |
@@ -27,8 +31,6 @@ disclosed with the submission.
 | arXiv rate-limits bursts (HTTP 429). Shown to the user as a 502 with the reason; CI retries with backoff | Acceptance and CI logs | — |
 | HNSW index unused at the current corpus size (exact scan, 12 ms) | RA-06 | Revisit when the corpus grows |
 | Scanned PDFs rejected (no OCR) | FR-26 deferred | OCR pipeline |
-| Uploaded papers have no author or abstract metadata | M4 | Metadata entry or lookup |
-| Settings view does not show the search mode or reranker model | FR-23 partial | Add them to `/settings` |
 
 ## Operations, security and reproducibility
 

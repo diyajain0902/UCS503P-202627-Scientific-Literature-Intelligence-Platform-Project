@@ -188,6 +188,7 @@ export function CorpusView({ refreshKey, onChanged, onAskPaper, onComparePaper }
             setSelected(null)
             refresh()
           }}
+          onUpdated={refresh}
           onAsk={onAskPaper}
           onCompare={onComparePaper}
         />
