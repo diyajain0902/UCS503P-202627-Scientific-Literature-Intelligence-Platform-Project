@@ -55,6 +55,12 @@ export interface Paper {
   created_at: string
 }
 
+export interface PaperMetadataEdit {
+  title?: string
+  authors?: string[]
+  abstract?: string
+}
+
 export interface Page<T> {
   items: T[]
   total: number
@@ -157,6 +163,8 @@ export const api = {
     return request<Page<Paper>>(`/papers?${params.toString()}`, { signal })
   },
   paper: (id: string) => request<Paper>(`/papers/${encodeURIComponent(id)}`),
+  updatePaper: (id: string, edits: PaperMetadataEdit) =>
+    request<Paper>(`/papers/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(edits) }),
   deletePaper: (id: string) => requestNoContent(`/papers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   categories: () => request<string[]>('/categories'),
   upload: (file: File, title: string) => {
@@ -263,6 +271,9 @@ export interface SettingsInfo {
   embedding_dimension: number
   chunk_window_tokens: number
   chunk_overlap_tokens: number
+  search_mode: string
+  reranker_model: string
+  reranker_enabled: boolean
   generation_model: string
   generation_options: Record<string, unknown>
   qa_default_top_k: number

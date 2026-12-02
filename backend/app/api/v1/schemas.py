@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.db.models import IngestionJob
 from app.services.corpus import PaperSummary
@@ -81,6 +81,20 @@ class PaperOut(BaseModel):
             chunk_count=summary.chunk_count,
             created_at=paper.created_at,
         )
+
+
+class PaperMetadataUpdate(BaseModel):
+    """Edit title/authors/abstract on an uploaded paper (FR-16). At least one field must be set."""
+
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    authors: list[str] | None = Field(default=None, max_length=50)
+    abstract: str | None = Field(default=None, max_length=5000)
+
+    @model_validator(mode="after")
+    def _at_least_one_field(self) -> "PaperMetadataUpdate":
+        if self.title is None and self.authors is None and self.abstract is None:
+            raise ValueError("at least one of title, authors, abstract must be set")
+        return self
 
 
 class SearchRequest(BaseModel):

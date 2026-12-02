@@ -1,13 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage, type SettingsInfo } from '../../api/client'
 
-interface Props {
-  ambient: boolean
-  onAmbientChange: (on: boolean) => void
-}
-
-/** Read-only backend configuration (FR-23), plus the one browser-side appearance preference. */
-export function SettingsView({ ambient, onAmbientChange }: Props) {
+/** Read-only backend configuration (FR-23). */
+export function SettingsView() {
   const [settings, setSettings] = useState<SettingsInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -23,6 +18,11 @@ export function SettingsView({ ambient, onAmbientChange }: Props) {
         ['Answer model', settings.generation_model],
         ['Embeddings', `${settings.embedding_model} · ${settings.embedding_dimension}-dim`],
         ['Chunk size', `${settings.chunk_window_tokens} tokens · ${settings.chunk_overlap_tokens} overlap`],
+        ['Search mode', settings.search_mode],
+        [
+          'Reranker',
+          settings.reranker_enabled ? settings.reranker_model : 'disabled',
+        ],
         ['Passages per answer', `${settings.qa_default_top_k} · min. relevance ${settings.qa_min_score}`],
         ['Generation options', Object.entries(settings.generation_options).map(([k, v]) => `${k}=${String(v)}`).join(', ')],
         ['Search result limit', String(settings.search_max_top_k)],
@@ -50,23 +50,6 @@ export function SettingsView({ ambient, onAmbientChange }: Props) {
           <p className="faint small">Read-only — set via SLIP_* environment variables and restart the backend.</p>
         </div>
       )}
-      <div className="stack">
-        <h2 className="group-label">Appearance (this browser)</h2>
-        <ul className="kv-list glass">
-          <li>
-            <label htmlFor="ambient" className="kv-key">
-              Ambient background
-            </label>
-            <input
-              id="ambient"
-              type="checkbox"
-              role="switch"
-              checked={ambient}
-              onChange={(event) => onAmbientChange(event.target.checked)}
-            />
-          </li>
-        </ul>
-      </div>
     </div>
   )
 }

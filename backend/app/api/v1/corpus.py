@@ -45,6 +45,9 @@ class SettingsOut(BaseModel):
     embedding_dimension: int
     chunk_window_tokens: int
     chunk_overlap_tokens: int
+    search_mode: str
+    reranker_model: str
+    reranker_enabled: bool
     generation_model: str
     generation_options: dict[str, object]
     qa_default_top_k: int
@@ -156,6 +159,9 @@ def settings_view(container: ContainerDep) -> SettingsOut:
         embedding_dimension=s.embedding_dimension,
         chunk_window_tokens=s.chunk_window_tokens,
         chunk_overlap_tokens=s.chunk_overlap_tokens,
+        search_mode=s.search_mode,
+        reranker_model=s.reranker_model,
+        reranker_enabled=s.reranker_enabled,
         generation_model=str(qa["generation_model"]),
         generation_options=dict(qa["generation_options"]),
         qa_default_top_k=s.qa_default_top_k,

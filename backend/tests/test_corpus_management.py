@@ -102,6 +102,46 @@ def test_upload_is_ingested_and_searchable(env: Env) -> None:
     assert hits and hits[0]["paper"]["id"] == paper["id"]
 
 
+def test_update_paper_metadata_on_upload(env: Env) -> None:
+    """Uploaded papers have no author/abstract metadata on import; they can be edited (FR-16)."""
+    job = _upload(env, make_pdf(TEXT), title="Draft Title")
+    paper_id = _wait(env, str(job["id"]))["paper_id"]
+
+    updated = env.client.patch(
+        f"/api/v1/papers/{paper_id}",
+        json={
+            "title": "Sparse Attention, Revisited",
+            "authors": ["A. Researcher"],
+            "abstract": "A short abstract.",
+        },
+    )
+    assert updated.status_code == 200
+    body = updated.json()
+    assert body["title"] == "Sparse Attention, Revisited"
+    assert body["authors"] == ["A. Researcher"]
+    assert body["abstract"] == "A short abstract."
+
+    partial = env.client.patch(
+        f"/api/v1/papers/{paper_id}", json={"abstract": "A longer abstract."}
+    )
+    assert partial.status_code == 200
+    assert partial.json()["title"] == "Sparse Attention, Revisited"
+    assert partial.json()["abstract"] == "A longer abstract."
+
+    empty = env.client.patch(f"/api/v1/papers/{paper_id}", json={})
+    assert empty.status_code == 422
+
+
+def test_update_paper_metadata_rejected_for_arxiv_source(env: Env) -> None:
+    """arXiv metadata is canonical; editing it here would desync it from the imported source."""
+    job = env.client.post("/api/v1/papers/arxiv", json={"arxiv_id": "2101.00001"}).json()
+    paper_id = _wait(env, str(job["id"]))["paper_id"]
+
+    response = env.client.patch(f"/api/v1/papers/{paper_id}", json={"title": "Edited"})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_input"
+
+
 def test_duplicate_upload_is_rejected_with_conflict(env: Env) -> None:
     data = make_pdf(TEXT)
     _wait(env, str(_upload(env, data)["id"]))
@@ -242,5 +282,8 @@ def test_stats_and_settings(env: Env) -> None:
 
     settings = env.client.get("/api/v1/settings").json()
     assert settings["embedding_dimension"] == 384 and settings["max_pdf_pages"] == 5
+    assert settings["search_mode"] == env.container.settings.search_mode
+    assert settings["reranker_model"] == env.container.settings.reranker_model
+    assert settings["reranker_enabled"] == env.container.settings.reranker_enabled
     serialized = str(settings).lower()
     assert "postgres" not in serialized and "password" not in serialized

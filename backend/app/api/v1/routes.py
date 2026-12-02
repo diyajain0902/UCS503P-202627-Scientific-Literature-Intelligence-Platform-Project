@@ -10,6 +10,7 @@ from app.api.v1.schemas import (
     ErrorResponse,
     JobOut,
     Page,
+    PaperMetadataUpdate,
     PaperOut,
     SearchRequest,
     SearchResponse,
@@ -76,6 +77,21 @@ def list_papers(
 @router.get("/papers/{paper_id}", response_model=PaperOut, tags=["corpus"])
 def get_paper(paper_id: uuid.UUID, container: ContainerDep) -> PaperOut:
     return PaperOut.of(container.corpus.get_paper(paper_id))
+
+
+@router.patch(
+    "/papers/{paper_id}",
+    response_model=PaperOut,
+    tags=["corpus"],
+    summary="Edit title, authors, or abstract on an uploaded paper",
+)
+def update_paper(
+    paper_id: uuid.UUID, body: PaperMetadataUpdate, container: ContainerDep
+) -> PaperOut:
+    summary = container.corpus.update_metadata(
+        paper_id, title=body.title, authors=body.authors, abstract=body.abstract
+    )
+    return PaperOut.of(summary)
 
 
 @router.post("/search", response_model=SearchResponse, tags=["search"])

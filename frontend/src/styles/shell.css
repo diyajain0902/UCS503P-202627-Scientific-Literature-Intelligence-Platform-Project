@@ -1,49 +1,9 @@
-/* App shell: ambient background, sidebar, page header, status pill. */
+/* App shell: sidebar, page header, status pill. */
 .app {
   position: relative;
   min-height: 100vh;
   display: flex;
   background: var(--bg-app);
-}
-
-.ambient {
-  position: fixed;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 0;
-}
-.ambient span {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(90px);
-}
-.ambient .blob-1 {
-  left: 12%;
-  top: -120px;
-  width: 520px;
-  height: 520px;
-  background: oklch(0.9 0.06 290);
-  opacity: 0.7;
-  animation: drift 22s ease-in-out infinite;
-}
-.ambient .blob-2 {
-  right: -80px;
-  top: 22%;
-  width: 480px;
-  height: 480px;
-  background: oklch(0.92 0.06 165);
-  opacity: 0.7;
-  animation: drift 26s ease-in-out -8s infinite;
-}
-.ambient .blob-3 {
-  left: 38%;
-  bottom: -160px;
-  width: 460px;
-  height: 460px;
-  background: oklch(0.93 0.06 60);
-  opacity: 0.65;
-  animation: drift 20s ease-in-out -12s infinite;
 }
 
 /* Sidebar */
