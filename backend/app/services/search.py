@@ -15,7 +15,7 @@ from app.retrieval.search import (
     ChunkHit,
     dominant_paper,
     installed_pgvector_version,
-    paper_titles,
+    paper_rows,
     papers_owning_terms,
     pgvector_version_problem,
     search_bm25_chunks,
@@ -32,6 +32,8 @@ class SearchResult:
     took_ms: float
     expanded_titles: tuple[str, ...] = ()
     """Papers whose title-expanded query added candidates (named in the question, or dominant)."""
+    named_titles: tuple[str, ...] = ()
+    """Papers the question names; retrieval was restricted to them (empty if not restricted)."""
 
 
 def _cosine(hit: ChunkHit, vector: list[float]) -> float:
@@ -113,30 +115,42 @@ class SearchService:
         started = time.perf_counter()
 
         named: list[str] = []
+        named_ids: list[uuid.UUID] = []
+        folded = cleaned.casefold()
         expand = expand_titles and mode == "hybrid_rerank"
         with self._sessions() as session:
             self._require_supported_pgvector(session)
             if expand:
-                named = titles_named_in(cleaned, paper_titles(session, paper_ids))
-                for title in papers_owning_terms(session, cleaned, paper_ids):
-                    if title not in named and title.casefold() not in cleaned.casefold():
+                rows = paper_rows(session, paper_ids)
+                titles = [title for _, title in rows]
+                named = [title for title in titles if title.casefold() in folded]
+                for title in [
+                    *titles_named_in(cleaned, titles),
+                    *papers_owning_terms(session, cleaned, paper_ids),
+                ]:
+                    if title not in named:
                         named.append(title)
                 named = named[:MAX_EXPANSION_TITLES]
+                named_ids = [pid for pid, title in rows if title in named]
 
+        # A question that names papers is answered from those papers: a passage from another
+        # paper cannot say how much energy training *DistilBERT* used (measured wrong-paper
+        # answers, ADR-0009). An explicit paper filter from the caller always wins.
+        scope = paper_ids or named_ids or None
         vector = self._embedder.embed([cleaned])[0]
-        candidates = self._candidates(cleaned, vector, top_k, paper_ids, mode)
+        candidates = self._candidates(cleaned, vector, top_k, scope, mode)
         expanded: list[str] = []
         if expand:
-            expanded = named
-            if not expanded:
+            expanded = [title for title in named if title.casefold() not in folded]
+            if not named:
                 # Paper-level feedback: if one paper dominates the first results, the question
-                # is about that paper even though it does not name it.
+                # is about that paper even though it does not name it. Inferred, so not scoped.
                 dominant = dominant_paper(candidates[:top_k])
-                if dominant is not None and dominant.casefold() not in cleaned.casefold():
+                if dominant is not None and dominant.casefold() not in folded:
                     expanded = [dominant]
             if expanded:
                 candidates = self._add_title_candidates(
-                    cleaned, vector, expanded, candidates, top_k, paper_ids
+                    cleaned, vector, expanded, candidates, top_k, scope
                 )
 
         if mode == "hybrid_rerank" and self._reranker is not None:
@@ -150,6 +164,7 @@ class SearchService:
             embedding_model=self._embedder.model_name,
             took_ms=round((time.perf_counter() - started) * 1000, 1),
             expanded_titles=tuple(expanded),
+            named_titles=tuple(named) if named_ids and not paper_ids else (),
         )
 
     def _candidates(

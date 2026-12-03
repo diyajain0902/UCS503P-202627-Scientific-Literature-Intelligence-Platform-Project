@@ -194,10 +194,26 @@ def test_qa_retrieval_adds_candidates_for_named_papers_only(named_corpus: Contai
     search = named_corpus.search
     named = search.search("What is the main idea of NovaNet?", 4, expand_titles=True)
     assert named.expanded_titles == ("NovaNet: Routing Tokens",)
+    # A question that names a paper is answered from that paper only (wrong-paper answers).
+    assert named.named_titles == ("NovaNet: Routing Tokens",)
+    assert {h.paper.title for h in named.hits} == {"NovaNet: Routing Tokens"}
     plain = search.search("What is the main idea of NovaNet?", 4)
-    assert plain.expanded_titles == ()
+    assert plain.expanded_titles == () and plain.named_titles == ()
     # Expansion only adds candidates: a hit's score never drops below its plain cosine.
     plain_scores = {h.chunk.id: h.score for h in plain.hits}
     for hit in named.hits:
         if hit.chunk.id in plain_scores:
             assert hit.score >= plain_scores[hit.chunk.id] - 1e-6  # pgvector computes in float32
+
+
+def test_an_explicit_paper_filter_wins_over_a_named_paper(named_corpus: Container) -> None:
+    other = next(
+        p.paper.id
+        for p in named_corpus.search.search("optimisers", 4).hits
+        if p.paper.title == "Optimisers Revisited"
+    )
+    result = named_corpus.search.search(
+        "What does GraphX-2 do?", 4, paper_ids=[other], expand_titles=True
+    )
+    assert result.named_titles == ()
+    assert {h.paper.title for h in result.hits} == {"Optimisers Revisited"}

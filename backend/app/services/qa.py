@@ -161,6 +161,7 @@ class QAService:
         )
         config = self._config(k, paper_ids, retrieval.embedding_model)
         config["expanded_titles"] = list(retrieval.expanded_titles)
+        config["named_papers"] = list(retrieval.named_titles)
 
         if not evidence:
             outcome = _Outcome(AnswerStatus.INSUFFICIENT_EVIDENCE, NO_RELEVANT_PASSAGES)

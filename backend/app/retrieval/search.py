@@ -130,6 +130,7 @@ def dominant_paper(hits: list[ChunkHit], min_share: float = DOMINANT_SHARE) -> s
 
 MIN_TERM_CHUNKS = 3
 MIN_TERM_RATIO = 2.0
+INTRO_CHUNKS = 3
 _NAME_TOKEN = re.compile(r"\w+(?:[-.]\w+)*")
 
 
@@ -151,17 +152,24 @@ def papers_owning_terms(
 
     A paper owns a word if at least ``MIN_TERM_CHUNKS`` of its chunks contain the word (stemmed,
     stop words ignored, hyphenated names such as "GPT-3" kept whole) and it has at least
-    ``MIN_TERM_RATIO`` times as many such chunks as any other paper. Model names that are not in a
-    title ("GPT-3", "fastText", "ELMo") are found this way, for any paper added later, while
-    words common to many papers ("attention") own nothing. A ratio rather than a share keeps the
-    test stable as minor mentions accumulate in a growing library.
+    ``MIN_TERM_RATIO`` times as many such chunks as any other paper, and it uses the word in its
+    first ``INTRO_CHUNKS`` chunks (title, abstract, start of the introduction), where a paper
+    introduces its own method's name. Model names that are not in a title ("GPT-3", "fastText",
+    "ELMo") are found this way, for any paper added later, while words common to many papers
+    ("attention") own nothing, and datasets or metrics that one long paper merely uses most
+    ("WMT" in T5) are not taken for its name. A ratio rather than a share keeps the test stable
+    as minor mentions accumulate in a growing library.
     """
     owners: list[str] = []
     terms = [t for t in _NAME_TOKEN.findall(question) if looks_like_name(t)]
     for term in dict.fromkeys(t.casefold() for t in terms):
         query = func.plainto_tsquery("english", term)
         statement = (
-            select(Paper.title, func.count().label("n"))
+            select(
+                Paper.title,
+                func.count().label("n"),
+                func.count().filter(Chunk.ordinal < INTRO_CHUNKS).label("intro"),
+            )
             .select_from(Chunk)
             .join(Document, Chunk.document_id == Document.id)
             .join(Paper, Document.paper_id == Paper.id)
@@ -174,9 +182,9 @@ def papers_owning_terms(
         counts = session.execute(statement).all()
         if not counts:
             continue
-        title, top = counts[0]
+        title, top, intro = counts[0]
         runner_up = counts[1][1] if len(counts) > 1 else 0
-        owned = top >= MIN_TERM_CHUNKS and top >= MIN_TERM_RATIO * runner_up
+        owned = top >= MIN_TERM_CHUNKS and top >= MIN_TERM_RATIO * runner_up and intro > 0
         if owned and title not in owners:
             owners.append(title)
         if len(owners) == MAX_EXPANSION_TITLES:
@@ -184,11 +192,14 @@ def papers_owning_terms(
     return owners
 
 
-def paper_titles(session: Session, paper_ids: list[uuid.UUID] | None = None) -> list[str]:
-    statement = select(Paper.title).order_by(Paper.title)
+def paper_rows(
+    session: Session, paper_ids: list[uuid.UUID] | None = None
+) -> list[tuple[uuid.UUID, str]]:
+    """(id, title) of the papers in scope, ordered by title."""
+    statement = select(Paper.id, Paper.title).order_by(Paper.title, Paper.id)
     if paper_ids:
         statement = statement.where(Paper.id.in_(paper_ids))
-    return list(session.scalars(statement).all())
+    return [(pid, title) for pid, title in session.execute(statement).all()]
 
 
 _TERM = re.compile(r"\W+")
