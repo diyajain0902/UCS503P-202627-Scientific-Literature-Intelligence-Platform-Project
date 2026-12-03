@@ -2,6 +2,23 @@
 
 Newest first. Record facts only: what changed, commands run, actual results.
 
+## 2026-12-03 — RAG for questions that name a paper; answer retry; exports; arXiv title search; report rewritten
+
+Reported: "What is the main contribution of LLaMA?" and "...of Neural Machine Translation of Rare Words with Subword Units?" were declined although the papers are in the library. Reproduced against the real stack (Ollama `qwen2.5:3b`, the 20-paper corpus), two causes: (1) a bare name embeds far from the paper's abstract (cosine 0.23 vs 0.63 with the full title), so the passage the cross-encoder ranked first fell below the 0.30 threshold; (2) the model returned `{"claims": [], "status": "answered"}` at temperature 0 for six passages (a reordered or five-passage prompt answered correctly). Decisions and rejected alternatives: `docs/adr/0009-title-expanded-candidates-and-answer-retry.md`.
+
+**Delivered:** named-paper recognition (full title, title prefix, or a name the paper's own opening chunks use) with retrieval restricted to those papers and title-expanded candidates added for the re-ranker; one retry of a self-contradictory answer at temperature 0.4; arXiv title-phrase search (exact title first); copy answer as Markdown (FR-27); BibTeX export of a paper or the library (FR-28); held-out question set `eval/qa_v2_heldout.json` (40 answerable, 10 unanswerable; labels AI-written, unreviewed; quotes verified by `check-labels`); report rewritten to 25 pages, 3 diagrams.
+
+**Measured (Mac, `qwen2.5:3b`, top 6, threshold 0.30; run records in `eval/runs/`):**
+- Released system on `qa_v2_heldout` (`20261203T055537Z`): answered 27/40, cited labelled evidence 5/40, false answers 0/10.
+- Retry + added candidates (commit `9abf5d7`) on `qa_v2_heldout` (`20261203T063319Z`): 28/40, 13/40, 1/10; on `qa_v1` (`20261203T062000Z`): answered 38/40, cited 29/40, **false answers 3/10** (DistilBERT/BART training energy answered with LLaMA's figures).
+- Retry only on `qa_v1` (`20261203T053107Z`): 0.95 / 0.75 / 0/10. Query replaced by the title-expanded one (`20261203T054709Z`): 0.825 / 0.65 / 0/10.
+- Exploratory, no record: threshold 0.30 to 0.20: answer rate 0.90, cited 0.725, **false answers 2/10**; top 6 to 4: identical to the released run (0.90 / 0.70 / 0/10).
+- Evidence reaching the model (no model call, `qa_v1` / `qa_v2_heldout`): released 34/40 and 16/40; final configuration (restricted to named papers, 12 candidates added) **35/40 and 29/40**; no question lost its evidence.
+
+**Not measured:** the final configuration (restriction to named papers) was not run end to end; the evaluation was stopped on request. Its effect on false answers rests on the construction (named papers' results contain no other paper; tested) and on the evidence measurement above. Next step: run `python -m app.evaluation qa` on both sets and record the results.
+
+**Checks:** `ruff check`, `ruff format --check`, `mypy` (strict) clean; backend 240 passed (real PostgreSQL + pgvector; 8 network/e2e/Ollama tests not selected); frontend lint and typecheck clean, 47 tests passed. Browser checks against the running stack: library export produced 20 BibTeX entries; Copy produced the expected Markdown with sources; Copy BibTeX for one paper. arXiv title search checked live: 3 of 5 exact titles were outside the top 10 before, all first after. CI: `dependency-audit` fails on `main` as before (advisories for locked transitive packages); unrelated.
+
 ## 2026-12-02 — UX pass: drop decorative ambient background, close two FR-16/FR-23 gaps
 
 Requested: remove the dashboard's decorative "ambient background" (floating gradient blobs — a generic

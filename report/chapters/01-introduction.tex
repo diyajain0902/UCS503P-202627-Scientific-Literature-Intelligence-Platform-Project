@@ -1,79 +1,105 @@
-\chapter{Introduction}\label{ch:intro}
+\chapter{Introduction and Background}\label{ch:intro}
 
-\section{Background and Motivation}
+\section{Motivation and Problem}
 
-Scientific output grows faster than any individual can read. A student or researcher who wants to know which
-optimiser a paper used, how two methods compare on a benchmark, or what limitations the authors acknowledge must
-locate the relevant papers, open each PDF and search its text by hand. Large language models (LLMs) can answer
-such questions fluently, but a model answering from its parameters gives no indication of where an answer came
-from and is known to produce plausible but unsupported statements \cite{ji2023hallucination}. For scientific use,
-an answer is only useful if the reader can check it against the source.
+A student who wants to know which optimiser a paper used, or how two methods compare, must find the papers, open
+each PDF and search it by hand. Large language models answer such questions fluently, but an answer drawn from a
+model's parameters gives no indication of its source and may be plausible yet unsupported
+\cite{ji2023hallucination}. Retrieval-augmented generation (RAG) first retrieves passages and then answers from them
+\cite{lewis2020rag,gao2023ragsurvey}, but retrieval alone does not make an answer checkable: the model can cite the
+wrong passage, cite a passage it never saw, or answer when the passages say nothing.
 
-Retrieval-augmented generation (RAG) addresses this by first retrieving passages from a document collection and
-then asking the model to answer from those passages \cite{lewis2020rag,gao2023ragsurvey}. Retrieval alone does
-not make an answer trustworthy: the model can still cite the wrong passage, cite a passage it was never given, or
-answer when the passages do not contain the answer. This project therefore treats \emph{citation integrity} and
-\emph{abstention} as engineering requirements that the server enforces and that the team measures, rather than as
-properties assumed of the model.
-
-\section{Problem Statement}
-
-Build a software system that lets a user ask natural-language questions over a corpus of scientific papers and
-returns answers in which every factual claim is traceable to a specific passage and page of a specific paper, that
-explicitly declines to answer when the indexed papers do not support an answer, and whose retrieval and answer
-quality are measured reproducibly. The corpus must be populated both from arXiv and from user-supplied PDF files.
+The problem addressed is therefore to build a system that answers natural-language questions over a user's papers,
+traces every claim to a passage and page of a specific paper, declines explicitly when the papers do not support an
+answer, and measures these properties reproducibly. The corpus is filled from arXiv and from uploaded PDF files.
 
 \section{Objectives}
 
 \begin{enumerate}[label=O\arabic*.]
-  \item Ingest papers from the arXiv API and from uploaded PDF files, with validation and job tracking.
-  \item Extract text page by page and preserve provenance from paper to page, character span and chunk.
-  \item Provide semantic search over the corpus that returns ranked passages with their pages.
-  \item Answer questions with a \emph{local} language model, cite each claim, verify every citation on the server,
-        and abstain explicitly when evidence is insufficient.
-  \item Provide single-paper summaries, cross-paper synthesis, structured extraction and comparison.
-  \item Measure retrieval quality (Recall@$k$, MRR), citation validity, abstention and latency on a
-        version-controlled evaluation set, and gate retrieval regressions in continuous integration.
-  \item Apply software-engineering discipline throughout: requirement identifiers, traceability, architecture
-        decision records, automated tests, security review and reproducible setup.
+  \item Ingest papers from arXiv and from validated PDF uploads, with job tracking and page-level provenance.
+  \item Search the corpus semantically and return ranked passages with their pages.
+  \item Answer questions with a \emph{local} model, verify every citation on the server and abstain explicitly.
+  \item Summarise, extract, synthesise and compare papers under the same evidence rules.
+  \item Measure retrieval and answer quality on versioned question sets and gate regressions in continuous
+        integration.
+  \item Follow software-engineering practice throughout: stable requirement identifiers, traceability, decision
+        records, layered tests and security review.
 \end{enumerate}
 
-\section{Scope and Exclusions}
+\section{Scope}
 
-The delivered system is a single-user application intended to run on one machine with Docker Compose. In scope are
-the capabilities listed above together with a web interface for each of them. The following are out of scope for
-the minimum viable product (MVP) and are discussed in \autoref{ch:results}: optical character recognition for
-scanned PDFs, user accounts and authorisation, public deployment, and any hosted (cloud) language model. The
-original proposal named a hosted model (Gemini 2.5 Flash) and a cloud deployment; the team replaced the former with
-local inference through Ollama and kept deployment local (decision record ADR-0001), so that no paper or question
-leaves the user's machine.
-
-\section{Intended Users}
-
-The primary users are students and researchers who maintain a working set of papers and want to query it. A
-secondary audience is the course evaluators and any future maintainers at the institute, for whom the repository
-provides requirements, decision records, test suites and operating instructions.
+The system is a single-user application that runs on one machine with Docker Compose. Out of scope are optical
+character recognition for scanned PDFs, user accounts, public deployment and any hosted language model. The original
+proposal named a hosted model and a cloud deployment; the team replaced them with local inference through Ollama and
+a local deployment (decision record ADR-0001), so that no paper or question leaves the user's machine.
 
 \section{Contributions}
 
-The contributions of this project are engineering contributions, not new retrieval or generation methods:
-\begin{itemize}
-  \item A working, documented end-to-end system combining established techniques: dense retrieval
-        \cite{karpukhin2020dpr,reimers2019sbert}, BM25-style lexical retrieval \cite{robertson2009bm25}, reciprocal
-        rank fusion \cite{cormack2009rrf}, cross-encoder re-ranking \cite{nogueira2019rerank} and local generation.
-  \item A server-side citation contract: the model may only cite passage labels; labels are resolved against the
-        passages actually supplied, and an answer without a valid citation is withheld.
-  \item An evaluation harness with reproducible run records, a continuous-integration retrieval gate, and audits
-        of retrieval quality, security and reproducibility whose findings are reported in this document, including
-        the unfavourable ones.
-\end{itemize}
+The contributions are engineering contributions built from established techniques: a documented end-to-end system
+combining dense retrieval \cite{reimers2019sbert,karpukhin2020dpr}, full-text ranking \cite{robertson2009bm25}, rank
+fusion \cite{cormack2009rrf} and cross-encoder re-ranking \cite{nogueira2019rerank}; a server-side citation contract
+in which the model may cite only passage labels; and an evaluation harness with recorded runs. In the latest
+iteration the team added a held-out question set that measures natural phrasings, used it to find and fix a
+retrieval weakness for questions that name a paper (\autoref{ch:implementation}), and reports the approaches that
+were tried and rejected along with the one adopted.
 
-\section{Organisation of the Report}
+\section{Background and Related Work}\label{sec:background}
 
-\autoref{ch:litreview} reviews the techniques the system builds on. \autoref{ch:requirements} states the
-requirements and use cases. \autoref{ch:architecture} presents the architecture and \autoref{ch:uml} the five UML
-diagrams. \autoref{ch:implementation} describes the implementation and \autoref{ch:testing} the tests and
-evaluation results. \autoref{ch:security} covers security, privacy and reliability, \autoref{ch:results} the
-results, limitations and future work, and \autoref{ch:conclusion} concludes. Appendices give setup instructions,
-API and configuration references, the requirements traceability matrix and test records. The report is typeset
-with the TIET report class \cite{tietreport}.
+This section summarises the published techniques the system builds on. Statements about this project are design
+choices of the team, justified by measurements in \autoref{ch:testing} rather than by the cited works.
+
+\subsection{Documents, Chunks and Embeddings}
+
+arXiv exposes an Atom query API with versioned identifiers (for example \code{1706.03762v7}), which lets a corpus be
+pinned to exact versions \cite{arxivapi}. PyMuPDF extracts PDF text page by page \cite{pymupdf}, so the page of every
+character can be recorded. Because encoders accept bounded inputs, text is split into overlapping fixed-size chunks;
+plain-text extraction is known to flatten tables.
+
+Sentence-BERT fine-tunes BERT \cite{devlin2019bert} so that cosine similarity between sentence vectors reflects
+meaning \cite{reimers2019sbert}; \code{all-MiniLM-L6-v2} is a compact encoder from that family with 384-dimensional
+output \cite{minilmcard,wang2020minilm}. Dense passage retrieval showed that learned dense representations can
+outperform lexical retrieval for question answering \cite{karpukhin2020dpr}. The pgvector extension adds vector
+types, distance operators and HNSW indexes \cite{malkov2020hnsw} to PostgreSQL \cite{pgvector}, so papers, chunks,
+vectors and history share one transactional database.
+
+\subsection{Lexical Retrieval, Fusion, Re-ranking and Query Expansion}
+
+BM25 ranks text by term frequency and inverse document frequency \cite{robertson2009bm25}; PostgreSQL full-text search
+with \code{ts\_rank\_cd} serves here as a BM25-style ranker \cite{pgtextsearch}. Dense and lexical rankings fail on
+different queries, and reciprocal rank fusion (RRF) combines rankings by summing $1/(k+\mathrm{rank})$
+\cite{cormack2009rrf}. A cross-encoder reads query and passage together and scores relevance more accurately than
+either ranking alone \cite{nogueira2019rerank}; the project uses \code{cross-encoder/ms-marco-MiniLM-L-6-v2}
+\cite{crossencodercard}. Query expansion and (pseudo-)relevance feedback add terms to a short query, either from
+knowledge of the collection or from the top results of a first retrieval \cite{manning2008ir}; the project's
+title-expanded candidates (\autoref{ch:implementation}) are a form of both.
+
+\subsection{Grounded Generation and its Evaluation}
+
+Models do not use long contexts uniformly \cite{liu2024lostmiddle}, which motivates a short, ranked context, and they
+can generate claims their input does not support \cite{ji2023hallucination}. Retrieval is evaluated with Recall@$k$
+and mean reciprocal rank \cite{manning2008ir,voorhees1999trec8qa}; answer quality is harder to measure, and
+model-based judges are useful but biased \cite{es2023ragas,zheng2023judge}. Text retrieved into a prompt can carry
+injected instructions \cite{greshake2023injection,owaspllm}. Ollama serves open-weight models locally \cite{ollama};
+the project uses \code{qwen2.5:3b} \cite{qwen2024qwen25}, which fits the 4\,GB GPU of the reference laptop.
+
+\autoref{tab:lit-choices} relates the main design choices to this background.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Design choices and their background}\label{tab:lit-choices}
+  {\small
+  \begin{tabularx}{\textwidth}{@{}Lp{4.4cm}@{}}
+    \toprule
+    \textbf{Choice in this project} & \textbf{Background} \\
+    \midrule
+    MiniLM sentence embeddings stored in pgvector & \cite{reimers2019sbert,wang2020minilm,pgvector} \\
+    Full-text and dense rankings fused with RRF ($k=60$) & \cite{robertson2009bm25,cormack2009rrf} \\
+    Cross-encoder re-ranking of a short candidate list & \cite{nogueira2019rerank} \\
+    Title-expanded candidates for papers a question names & \cite{manning2008ir} \\
+    Answers only from labelled passages; citations checked on the server & \cite{lewis2020rag,ji2023hallucination} \\
+    Six passages of context by default & \cite{liu2024lostmiddle} \\
+    Retrieved text treated as untrusted data & \cite{greshake2023injection,owaspllm} \\
+    \bottomrule
+  \end{tabularx}
+  }
+\end{table}

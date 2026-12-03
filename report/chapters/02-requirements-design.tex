@@ -1,0 +1,107 @@
+\chapter{Requirements and Design}\label{ch:design}
+
+\section{Requirements}
+
+The requirement register is version-controlled under \code{docs/requirements/}; identifiers are permanent. The
+primary user is a researcher on one machine; arXiv and the local Ollama service are external systems, and a
+maintainer runs the evaluation harness. \autoref{tab:fr} groups the functional requirements; FR-27 and FR-28 were
+added in the latest iteration.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Functional requirements (grouped)}\label{tab:fr}
+  {\small
+  \begin{tabularx}{\textwidth}{@{}lL@{}}
+    \toprule
+    \textbf{IDs} & \textbf{Requirement} \\
+    \midrule
+    FR-01--FR-03 & Search arXiv (exact titles ranked first); import idempotently by identifier; upload a validated PDF \\
+    FR-04--FR-07 & Page-aware extraction, deterministic chunking, 384-dimensional local embeddings, PostgreSQL with pgvector \\
+    FR-08 & Semantic search returning ranked passages with score, paper and pages \\
+    FR-09--FR-11 & Grounded answers from a local model; citations resolved on the server; explicit abstention \\
+    FR-12--FR-15 & Single-paper summary, cross-paper synthesis, cited structured extraction, comparison table \\
+    FR-16--FR-18 & Corpus browsing, filtering, metadata editing for uploads and deletion; job tracking with retry; history \\
+    FR-19--FR-21 & Evaluation harness (Recall@$k$, MRR, answer quality) and a retrieval gate in CI \\
+    FR-22--FR-25 & Dashboard; settings view; hybrid retrieval; cross-encoder re-ranking \\
+    FR-26 & Optical character recognition for scanned PDFs (deferred) \\
+    FR-27, FR-28 & Copy an answer with its sources as Markdown; export a paper or the library as BibTeX \\
+    \bottomrule
+  \end{tabularx}
+  }
+\end{table}
+
+Non-functional requirements are targets to be measured, never claimed without a recorded run. The main ones are
+Recall@5 $\geq 0.80$ (NFR-01), a 95th-percentile answer latency of at most 3\,s (NFR-03), 100\% of displayed
+citations resolving to stored passages (NFR-06), abstention on unanswerable questions (NFR-07), recording of model,
+prompt and retrieval configuration with every answer (NFR-09), upload and resource limits (NFR-10, NFR-12), no data
+sent to hosted models (NFR-11) and search that keeps working when Ollama is down (NFR-16). Infrastructure
+requirements IR-01 to IR-09 cover the versioned REST API, configuration, Docker Compose, CI, health endpoints,
+structured logs, the Ollama adapter, background jobs and handover documentation.
+
+\section{Use Cases}
+
+\autoref{fig:uml-usecase} shows the researcher's use cases. Importing or uploading a paper \emph{includes} tracking
+its ingestion job, and retrying a failed job \emph{extends} tracking. Inspecting a citation extends asking a question
+and viewing history; exporting an answer or BibTeX citations extends asking and managing the corpus. The evaluation
+harness is a maintainer tool and lies outside the boundary.
+
+\begin{figure}[htbp]
+  \centering
+  \fitfigure{figures/uml/use-case}
+  \caption{UML use case diagram}\label{fig:uml-usecase}
+\end{figure}
+
+\section{Architecture}
+
+The system is a modular monolith (ADR-0002): one FastAPI backend \cite{fastapi}, one React and TypeScript
+single-page application \cite{react}, and PostgreSQL, deployed by Docker Compose with every port bound to
+\code{127.0.0.1}. nginx serves the built frontend and proxies \code{/api/v1} to the backend, which reaches Ollama on
+the host and arXiv through an allow-listed HTTPS client. The backend packages depend in one direction:
+\code{api} $\rightarrow$ \code{services} $\rightarrow$ \code{ingestion}, \code{retrieval}, \code{generation},
+\code{evaluation} $\rightarrow$ \code{db}. Routes contain no SQL or prompts, the generation package never touches the
+database, and Pydantic schemas validate every boundary. A composition root builds the services from settings;
+tests substitute fakes behind the same interfaces (\code{Embedder}, \code{RerankerProtocol},
+\code{GenerationProvider}, \code{ArxivSource}). Expected failures are typed errors mapped to status codes (422, 404,
+409, 502, 503, 504) in one error envelope; unexpected ones return a fixed message and are logged on the server only.
+
+\section{Data Design}
+
+\autoref{fig:uml-class-domain} shows the persistent model, created only by Alembic migrations \cite{sqlalchemy}. A
+\code{Paper} owns at most one \code{Document} (the stored PDF and its hash), which owns its \code{Chunk}s; each chunk
+stores its text, character span, first and last page, a 384-dimensional vector with an HNSW index and a stored
+full-text vector with a GIN index. Question history is held by \code{Query}, \code{Answer}, \code{AnswerEvidence} and
+\code{AnswerCitation}; evidence rows are \emph{snapshots} of the passages given to the model, so history survives the
+deletion of a paper, and a citation links to evidence only if its label was valid. The schema did not change in the
+latest iteration: metadata editing for uploads reuses the existing paper columns.
+
+\begin{figure}[htbp]
+  \centering
+  \fitfigure{figures/uml/class-domain}
+  \caption{UML class diagram: persistent domain model}\label{fig:uml-class-domain}
+\end{figure}
+
+\section{Design Decisions}
+
+\autoref{tab:adrs} lists the decision records in \code{docs/adr/}. ADR-0009 records the retrieval change of this
+iteration.
+
+\begin{center}
+  \captionof{table}{Architecture decision records}\label{tab:adrs}
+  {\small
+  \begin{tabularx}{\textwidth}{@{}lLL@{}}
+    \toprule
+    \textbf{ADR} & \textbf{Decision} & \textbf{Main alternative rejected} \\
+    \midrule
+    0001 & Local Ollama for generation; no hosted fallback & Hosted model named in the proposal \\
+    0002 & Modular monolith, separate SPA, monorepo & Separate ingestion service \\
+    0003 & 256-token chunks with 38-token overlap & 500-token chunks the encoder would truncate \\
+    0004 & Python 3.12 via uv; pgvector in Docker & Native Windows pgvector build \\
+    0005 & In-process ingestion jobs backed by a job table & Celery with Redis \\
+    0006 & Labelled evidence, JSON schema, server-side citation checks & Prompt with a worked example (it cited an answer to an unanswerable question) \\
+    0007 & Evaluation labels written by the AI assistant, provenance recorded & Labels written by the team \\
+    0008 & Hybrid retrieval with cross-encoder re-ranking & Dense retrieval only \\
+    0009 & Additive title-expanded candidates; one retry of self-contradictory answers & Replacing the query with a title-expanded one; lowering the evidence threshold \\
+    \bottomrule
+  \end{tabularx}
+  }
+\end{center}
