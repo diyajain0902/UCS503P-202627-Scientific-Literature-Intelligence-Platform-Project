@@ -1,0 +1,955 @@
+\documentclass[openany]{tietreport}
+
+% Import images
+\usepackage{graphicx}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+% Tables, listings and rotated figures used in this report
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{rotating}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{caption}
+\captionsetup{labelfont=bf}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  keywordstyle=\bfseries,
+  commentstyle=\itshape,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  breaklines=true,
+  showstringspaces=false
+}
+\renewcommand{\lstlistingname}{Listing}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+% Bibliography configuration
+\usepackage[
+  date=year,
+  style=numeric,
+  backend=biber,
+  sorting=none,
+  maxbibnames=99,
+  maxcitenames=5,
+  mincitenames=3,
+  backref=false,
+  doi=true,
+  isbn=false,
+  url=true,
+  eprint=true
+]{biblatex}
+\addbibresource{references.bib}
+\hypersetup{hidelinks}
+
+%% ==================================================
+%% CUSTOMIZE THESE FIELDS FOR YOUR PROJECT
+%% ==================================================
+
+% Course/Lab header
+\TitlePageHeader{%
+  UCS503P Software Engineering Project Report%
+}
+
+% Main project title
+\ProjectTitle{%
+  Scientific Literature Intelligence Platform%
+}
+
+% Subtitle or project description
+\ProjectSubTitle{%
+  A local, citation-grounded retrieval-augmented assistant for scientific papers%
+}
+
+% Student information (up to 4 students)
+\author{%
+  \texttt{1024030171} Paarth Ganesh \\
+  \texttt{1024031154} Diya Jain%
+}
+
+% Group number, degree, year, program
+\TitlePageSubText{%
+  Group: \texttt{3C16} BE Third Year, CSED \quad Academic year 2026--27%
+}
+
+% Faculty advisor/guide name
+\AdvisorName{%
+  Ms. Paramveer Kaur (Lab Instructor)%
+}
+
+% Evaluation period and department info
+\TitlePageFooterText{{%
+    \large End Semester Evaluation \\[0.2cm]
+    \bfseries Computer Science and Engineering
+    Department%
+  } \\[0.15cm]
+  \textbf{Thapar Institute of Engineering and Technology,
+  Patiala}%
+}
+
+%% ==================================================
+
+\begin{document}
+
+% Generate title page
+\maketitle
+
+% ===== ABSTRACT =====
+
+\chapter*{Abstract}
+\thispagestyle{empty}
+
+Language models answer questions fluently but rarely show where an answer came
+from, which makes them hard to trust for scientific work. This report describes
+the design, implementation and evaluation of the \emph{Scientific Literature
+Intelligence Platform} (``slip''), a single-user web application that answers
+questions over a library of scientific papers and cites every claim to a passage
+and page, or declines when the papers do not support an answer.
+
+Papers are imported from arXiv or uploaded as PDF files, extracted page by page,
+split into 256-token chunks with character-level provenance, embedded with
+\texttt{all-MiniLM-L6-v2} and stored in PostgreSQL with pgvector. Retrieval fuses
+dense and full-text search and re-ranks the candidates with a cross-encoder. A
+local \texttt{qwen2.5:3b} model served by Ollama writes answers as claims that cite
+passage labels, and the server resolves every label against the passages actually
+supplied. The system also summarises, extracts, synthesises and compares papers,
+and exports answers and citations.
+
+On the original 50-question evaluation set the default retrieval reached
+Recall@5 0.875. A new held-out set of 50 questions phrased as users ask them
+(``What is the main contribution of the Transformer paper?'') exposed a gap: the
+released system answered 27 of its 40 answerable questions and cited the labelled
+evidence for only 5. Recognising the papers a question names and adding
+title-expanded retrieval candidates, together with a retry of answers that
+contradict their own status, raised these to 28 and 13 (original set: 38 of 40
+answered), but also let 3 of 10 unanswerable questions on the original set be
+answered from the wrong paper. Restricting retrieval to the named papers removes
+that failure: it raised the number of held-out questions whose evidence reaches the
+model from 16 to 29 of 40 and cost no question its evidence, but its effect on the
+generated answers was not measured end to end. Citation validity stayed at 100\%
+throughout. Latency remains above target, and all evaluation labels were written
+by an AI assistant and are not yet reviewed by a person.
+
+\medskip
+\noindent\textbf{Keywords:} retrieval-augmented generation, citation grounding,
+local language models, hybrid search, software engineering.
+
+% Table of contents (auto-generated from chapters)
+\tableofcontents
+
+% ===== CHAPTER 1: INTRODUCTION AND BACKGROUND =====
+
+\chapter{Introduction and Background}
+
+\section{Motivation and Problem}
+
+A student who wants to know which optimiser a paper used, or how two methods
+compare, must find the papers, open each PDF and search it by hand. Large language
+models answer such questions fluently, but an answer drawn from a model's
+parameters gives no indication of its source and may be plausible yet unsupported
+\cite{ji2023hallucination}. Retrieval-augmented generation (RAG) first retrieves
+passages and then answers from them \cite{lewis2020rag,gao2023ragsurvey}, but
+retrieval alone does not make an answer checkable: the model can cite the wrong
+passage, cite a passage it never saw, or answer when the passages say nothing.
+
+The problem addressed is therefore to build a system that answers natural-language
+questions over a user's papers, traces every claim to a passage and page of a
+specific paper, declines explicitly when the papers do not support an answer, and
+measures these properties reproducibly. The corpus is filled from arXiv and from
+uploaded PDF files.
+
+\section{Objectives}
+
+\begin{description}[leftmargin=2.2em,labelindent=0pt,font=\normalfont\bfseries]
+  \item[O1.] Ingest papers from arXiv and from validated PDF uploads, with job
+    tracking and page-level provenance.
+  \item[O2.] Search the corpus semantically and return ranked passages with their
+    pages.
+  \item[O3.] Answer questions with a \emph{local} model, verify every citation on
+    the server and abstain explicitly.
+  \item[O4.] Summarise, extract, synthesise and compare papers under the same
+    evidence rules.
+  \item[O5.] Measure retrieval and answer quality on versioned question sets and
+    gate regressions in continuous integration.
+  \item[O6.] Follow software-engineering practice throughout: stable requirement
+    identifiers, traceability, decision records, layered tests and security
+    review.
+\end{description}
+
+\section{Scope}
+
+The system is a single-user application that runs on one machine with Docker
+Compose. Out of scope are optical character recognition for scanned PDFs, user
+accounts, public deployment and any hosted language model. The original proposal
+named a hosted model and a cloud deployment; the team replaced them with local
+inference through Ollama and a local deployment (decision record ADR-0001), so that
+no paper or question leaves the user's machine.
+
+\section{Contributions}
+
+The contributions are engineering contributions built from established techniques:
+a documented end-to-end system combining dense retrieval
+\cite{reimers2019sbert,karpukhin2020dpr}, full-text ranking
+\cite{robertson2009bm25}, rank fusion \cite{cormack2009rrf} and cross-encoder
+re-ranking \cite{nogueira2019rerank}; a server-side citation contract in which the
+model may cite only passage labels; and an evaluation harness with recorded runs.
+In the latest iteration the team added a held-out question set that measures
+natural phrasings, used it to find and fix a retrieval weakness for questions that
+name a paper (chapter~\ref{ch:implementation}), and reports the approaches that
+were tried and rejected along with the one adopted.
+
+\section{Background and Related Work}
+
+This section summarises the published techniques the system builds on. Statements
+about this project are design choices of the team, justified by measurements in
+chapter~\ref{ch:testing} rather than by the cited works.
+
+\subsection{Documents, Chunks and Embeddings}
+
+arXiv exposes an Atom query API with versioned identifiers (for example
+\texttt{1706.03762v7}), which lets a corpus be pinned to exact versions
+\cite{arxivapi}. PyMuPDF extracts PDF text page by page \cite{pymupdf}, so the
+page of every character can be recorded. Because encoders accept bounded inputs,
+text is split into overlapping fixed-size chunks; plain-text extraction is known
+to flatten tables.
+
+Sentence-BERT fine-tunes BERT \cite{devlin2019bert} so that cosine similarity
+between sentence vectors reflects meaning \cite{reimers2019sbert};
+\texttt{all-MiniLM-L6-v2} is a compact encoder from that family with
+384-dimensional output \cite{minilmcard,wang2020minilm}. Dense passage retrieval
+showed that learned dense representations can outperform lexical retrieval for
+question answering \cite{karpukhin2020dpr}. The pgvector extension adds vector
+types, distance operators and HNSW indexes \cite{malkov2020hnsw} to PostgreSQL
+\cite{pgvector}, so papers, chunks, vectors and history share one transactional
+database.
+
+\subsection{Lexical Retrieval, Fusion, Re-ranking and Query Expansion}
+
+BM25 ranks text by term frequency and inverse document frequency
+\cite{robertson2009bm25}; PostgreSQL full-text search with \texttt{ts\_rank\_cd}
+serves here as a BM25-style ranker \cite{postgresfts}. Dense and lexical rankings
+fail on different queries, and reciprocal rank fusion (RRF) combines rankings by
+summing $1/(k + \mathrm{rank})$ \cite{cormack2009rrf}. A cross-encoder reads query
+and passage together and scores relevance more accurately than either ranking
+alone \cite{nogueira2019rerank}; the project uses
+\texttt{cross-encoder/ms-marco-MiniLM-L-6-v2} \cite{crossencodercard}. Query
+expansion and (pseudo-)relevance feedback add terms to a short query, either from
+knowledge of the collection or from the top results of a first retrieval
+\cite{manning2008ir}; the project's title-expanded candidates
+(chapter~\ref{ch:implementation}) are a form of both.
+
+\subsection{Grounded Generation and its Evaluation}
+
+Models do not use long contexts uniformly \cite{liu2024lost}, which motivates a
+short, ranked context, and they can generate claims their input does not support
+\cite{ji2023hallucination}. Retrieval is evaluated with Recall@$k$ and mean
+reciprocal rank \cite{manning2008ir,voorhees1999trec}; answer quality is harder to
+measure, and model-based judges are useful but biased
+\cite{es2023ragas,zheng2023judge}. Text retrieved into a prompt can carry injected
+instructions \cite{greshake2023injection,owasp}. Ollama serves open-weight models
+locally \cite{ollama}; the project uses \texttt{qwen2.5:3b} \cite{qwen2024}, which
+fits the 4\,GB GPU of the reference laptop.
+
+Table~\ref{tab:background} relates the main design choices to this background.
+
+\begin{table}[htbp]
+\centering
+\caption{Design choices and their background}
+\label{tab:background}
+\begin{tabularx}{\linewidth}{Yl}
+  \toprule
+  \textbf{Choice in this project} & \textbf{Background} \\
+  \midrule
+  MiniLM sentence embeddings stored in pgvector &
+    \cite{reimers2019sbert,wang2020minilm,pgvector} \\
+  Full-text and dense rankings fused with RRF ($k = 60$) &
+    \cite{robertson2009bm25,cormack2009rrf} \\
+  Cross-encoder re-ranking of a short candidate list &
+    \cite{nogueira2019rerank} \\
+  Title-expanded candidates for papers a question names &
+    \cite{manning2008ir} \\
+  Answers only from labelled passages; citations checked on the server &
+    \cite{lewis2020rag,ji2023hallucination} \\
+  Six passages of context by default & \cite{liu2024lost} \\
+  Retrieved text treated as untrusted data &
+    \cite{greshake2023injection,owasp} \\
+  \bottomrule
+\end{tabularx}
+\end{table}
+
+% ===== CHAPTER 2: REQUIREMENTS AND DESIGN =====
+
+\chapter{Requirements and Design}
+
+\section{Requirements}
+
+The requirement register is version-controlled under
+\texttt{docs/requirements/}; identifiers are permanent. The primary user is a
+researcher on one machine; arXiv and the local Ollama service are external
+systems, and a maintainer runs the evaluation harness. Table~\ref{tab:fr} groups
+the functional requirements; FR-27 and FR-28 were added in the latest iteration.
+
+\begin{table}[htbp]
+\centering
+\caption{Functional requirements (grouped)}
+\label{tab:fr}
+\small
+\begin{tabularx}{\linewidth}{lY}
+  \toprule
+  \textbf{IDs} & \textbf{Requirement} \\
+  \midrule
+  FR-01--FR-03 & Search arXiv (exact titles ranked first); import idempotently by
+    identifier; upload a validated PDF \\
+  FR-04--FR-07 & Page-aware extraction, deterministic chunking, 384-dimensional
+    local embeddings, PostgreSQL with pgvector \\
+  FR-08 & Semantic search returning ranked passages with score, paper and pages \\
+  FR-09--FR-11 & Grounded answers from a local model; citations resolved on the
+    server; explicit abstention \\
+  FR-12--FR-15 & Single-paper summary, cross-paper synthesis, cited structured
+    extraction, comparison table \\
+  FR-16--FR-18 & Corpus browsing, filtering, metadata editing for uploads and
+    deletion; job tracking with retry; history \\
+  FR-19--FR-21 & Evaluation harness (Recall@$k$, MRR, answer quality) and a
+    retrieval gate in CI \\
+  FR-22--FR-25 & Dashboard; settings view; hybrid retrieval; cross-encoder
+    re-ranking \\
+  FR-26 & Optical character recognition for scanned PDFs (deferred) \\
+  FR-27, FR-28 & Copy an answer with its sources as Markdown; export a paper or
+    the library as BibTeX \\
+  \bottomrule
+\end{tabularx}
+\end{table}
+
+Non-functional requirements are targets to be measured, never claimed without a
+recorded run. The main ones are Recall@5 $\geq 0.80$ (NFR-01), a 95th-percentile
+answer latency of at most 3\,s (NFR-03), 100\% of displayed citations resolving to
+stored passages (NFR-06), abstention on unanswerable questions (NFR-07), recording
+of model, prompt and retrieval configuration with every answer (NFR-09), upload and
+resource limits (NFR-10, NFR-12), no data sent to hosted models (NFR-11) and search
+that keeps working when Ollama is down (NFR-16). Infrastructure requirements IR-01
+to IR-09 cover the versioned REST API, configuration, Docker Compose, CI, health
+endpoints, structured logs, the Ollama adapter, background jobs and handover
+documentation.
+
+\section{Use Cases}
+
+Figure~\ref{fig:usecase} shows the researcher's use cases. Importing or uploading a
+paper includes tracking its ingestion job, and retrying a failed job extends
+tracking. Inspecting a citation extends asking a question and viewing history;
+exporting an answer or BibTeX citations extends asking and managing the corpus.
+The evaluation harness is a maintainer tool and lies outside the boundary.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\linewidth]{usecase.pdf}
+  \caption{UML use case diagram}
+  \label{fig:usecase}
+\end{figure}
+
+\section{Architecture}
+
+The system is a modular monolith (ADR-0002): one FastAPI backend \cite{fastapi},
+one React and TypeScript single-page application \cite{react}, and PostgreSQL,
+deployed by Docker Compose with every port bound to \texttt{127.0.0.1}. nginx
+serves the built frontend and proxies \texttt{/api/v1} to the backend, which
+reaches Ollama on the host and arXiv through an allow-listed HTTPS client. The
+backend packages depend in one direction: \texttt{api} $\rightarrow$
+\texttt{services} $\rightarrow$ \texttt{ingestion}, \texttt{retrieval},
+\texttt{generation}, \texttt{evaluation} $\rightarrow$ \texttt{db}. Routes contain
+no SQL or prompts, the generation package never touches the database, and Pydantic
+schemas validate every boundary. A composition root builds the services from
+settings; tests substitute fakes behind the same interfaces (\texttt{Embedder},
+\texttt{RerankerProtocol}, \texttt{GenerationProvider}, \texttt{ArxivSource}).
+Expected failures are typed errors mapped to status codes (422, 404, 409, 502,
+503, 504) in one error envelope; unexpected ones return a fixed message and are
+logged on the server only.
+
+\section{Data Design}
+
+Figure~\ref{fig:class} shows the persistent model, created only by Alembic
+migrations \cite{sqlalchemy}. A \texttt{Paper} owns at most one \texttt{Document}
+(the stored PDF and its hash), which owns its \texttt{Chunk}s; each chunk stores its
+text, character span, first and last page, a 384-dimensional vector with an HNSW
+index and a stored full-text vector with a GIN index. Question history is held by
+\texttt{Query}, \texttt{Answer}, \texttt{AnswerEvidence} and
+\texttt{AnswerCitation}; evidence rows are \emph{snapshots} of the passages given
+to the model, so history survives the deletion of a paper, and a citation links to
+evidence only if its label was valid. The schema did not change in the latest
+iteration: metadata editing for uploads reuses the existing paper columns.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{classdiagram.pdf}
+  \caption{UML class diagram: persistent domain model}
+  \label{fig:class}
+\end{figure}
+
+\section{Design Decisions}
+
+Table~\ref{tab:adr} lists the decision records in \texttt{docs/adr/}. ADR-0009
+records the retrieval change of this iteration.
+
+\begin{table}[htbp]
+\centering
+\caption{Architecture decision records}
+\label{tab:adr}
+\small
+\begin{tabularx}{\linewidth}{lYY}
+  \toprule
+  \textbf{ADR} & \textbf{Decision} & \textbf{Main alternative rejected} \\
+  \midrule
+  0001 & Local Ollama for generation; no hosted fallback &
+    Hosted model named in the proposal \\
+  0002 & Modular monolith, separate SPA, monorepo & Separate ingestion service \\
+  0003 & 256-token chunks with 38-token overlap &
+    500-token chunks the encoder would truncate \\
+  0004 & Python 3.12 via uv; pgvector in Docker &
+    Native Windows pgvector build \\
+  0005 & In-process ingestion jobs backed by a job table & Celery with Redis \\
+  0006 & Labelled evidence, JSON schema, server-side citation checks &
+    Prompt with a worked example (it cited an answer to an unanswerable
+    question) \\
+  0007 & Evaluation labels written by the AI assistant, provenance recorded &
+    Labels written by the team \\
+  0008 & Hybrid retrieval with cross-encoder re-ranking & Dense retrieval only \\
+  0009 & Additive title-expanded candidates; one retry of self-contradictory
+    answers & Replacing the query with a title-expanded one; lowering the
+    evidence threshold \\
+  \bottomrule
+\end{tabularx}
+\end{table}
+
+% ===== CHAPTER 3: IMPLEMENTATION =====
+
+\chapter{Implementation}
+\label{ch:implementation}
+
+File paths are relative to the repository root.
+
+\section{Ingestion and Provenance}
+
+The arXiv client (\texttt{backend/app/ingestion/arxiv.py}) parses identifiers,
+contacts only an allow-list of HTTPS hosts, waits three seconds between requests
+and parses feeds with \texttt{defusedxml}. Keyword search keeps only word
+characters, dots and hyphens, so input cannot inject query operators. Because
+keyword search drops stop words, a typed title such as ``Attention Is All You
+Need'' became \texttt{Attention AND Need}; measured against the live API, three of
+five exact titles then fell outside the top ten results. Search therefore first
+runs a quoted title-phrase query, whose results lead, and then the keyword query;
+the same five titles now come first.
+
+Uploads are read in blocks and rejected above 50\,MB; before a job exists, the file
+must have a PDF signature, open, be unencrypted, have at most 200 pages and contain
+a text layer. The SHA-256 detects duplicates and names the stored file, so
+user-supplied names never become paths. Extraction normalises each page's text and
+records the character offset at which every page starts. Chunking uses the
+embedding model's own tokenizer: 256-token windows (including two special tokens)
+advance by 216 tokens, and each chunk stores its exact text, character span and
+first and last page. The embedder normalises 384-dimensional vectors on the CPU,
+keeping the GPU for generation, and a job writes all chunks of a document in one
+transaction.
+
+\section{Retrieval}
+
+\texttt{SearchService} supports four modes: dense (pgvector cosine distance),
+\texttt{bm25} (\texttt{ts\_rank\_cd} over a stored, GIN-indexed
+\texttt{tsvector}), \texttt{hybrid} (RRF of both, $k = 60$) and the default
+\texttt{hybrid\_rerank}, in which the cross-encoder re-orders the 24 fused
+candidates for the usual top six. Every hit carries its cosine similarity as
+\texttt{score}, used by the evidence threshold in every mode, and the mode's
+ordering score separately.
+
+\section{Questions That Name a Paper}
+\label{sec:named}
+
+The held-out question set (chapter~\ref{ch:testing}) showed that the released
+system failed most questions phrased as users phrase them. ``What is the main
+contribution of LLaMA?'' illustrates the cause. A bare name embeds far from the
+paper's abstract (cosine 0.23; with the full title in the query, 0.63), so the
+passage the cross-encoder ranked first fell below the 0.30 evidence threshold, and
+the only passage passing it was an unrelated results table. The fix lets a question
+that names a paper reach that paper's own wording. A paper counts as named when:
+
+\begin{enumerate}
+  \item the question contains the part of its title before a colon (``LLaMA'',
+    ``BERT'');
+  \item the question contains a name-like word (a digit or an inner capital:
+    ``GPT-3'', ``fastText'', ``ELMo'') that the paper \emph{owns} in the index: at
+    least three of its chunks contain the word and no other paper has even half as
+    many; this needs no list of names and works for papers added later; or
+  \item failing both, one paper supplies the top hit and two thirds of the first
+    results (paper-level feedback).
+\end{enumerate}
+
+A question that contains a paper's full title also names it. For named papers the
+service runs a second retrieval with the question plus the paper's title and
+\emph{adds} its best twelve hits to the re-ranker's candidates; the re-ranker then
+orders the union against the original question, and a candidate's \texttt{score}
+becomes the higher of its cosines with the question and with the expanded
+question. When the question names papers explicitly (rules 1 and 2, or the full
+title), both retrievals are restricted to those papers, as the ``Ask this paper''
+action already did: without this, asked how much energy training DistilBERT
+consumed, the model answered with LLaMA's figure. A paper owns a name only if its
+first three chunks use it, so a dataset or metric that one long paper mentions most
+(``WMT'' in T5) is not taken for that paper's name. Paper-level feedback (rule 3) is
+inferred, so it only adds candidates; an explicit paper filter from the user always
+wins.
+
+The design was chosen by measurement (Table~\ref{tab:configs}). Replacing the
+query with the expanded one helped questions about a paper as a whole but pushed
+out the passages that detail questions need. Lowering the threshold, or passing
+fewer passages, did not help. Adding candidates without restricting retrieval to
+the named papers kept the answer rate but let three of ten unanswerable questions
+be answered from the wrong paper.
+
+\begin{table}[htbp]
+\centering
+\caption{Configurations tried (original 50-question set, local model)}
+\label{tab:configs}
+\small
+\begin{tabularx}{\linewidth}{Yrrr}
+  \toprule
+  \textbf{Configuration} & \textbf{Answer rate} & \textbf{Cited relevant} &
+    \textbf{False answers} \\
+  \midrule
+  Released system & 0.900 & 0.700 & 0/10 \\
+  Evidence threshold lowered from 0.30 to 0.20 & 0.900 & 0.725 & \textbf{2/10} \\
+  Six passages reduced to four & 0.900 & 0.700 & 0/10 \\
+  With the retry; query \emph{replaced} by the title-expanded one & 0.825 & 0.650
+    & 0/10 \\
+  With the retry only & 0.950 & 0.750 & 0/10 \\
+  With the retry; candidates \emph{added}, retrieval not restricted & 0.950 &
+    0.725 & \textbf{3/10} \\
+  \textbf{Adopted: candidates added, retrieval restricted to named papers} &
+    \multicolumn{3}{c}{not run end to end} \\
+  \bottomrule
+\end{tabularx}
+
+\medskip
+\parbox{\linewidth}{\footnotesize Run records \texttt{20261203T054709Z},
+\texttt{20261203T053107Z} and \texttt{20261203T062000Z} for rows 4 to 6. The first
+three rows are exploratory runs without run records; their outputs are copied into
+the progress log. The adopted configuration was verified by the evidence
+measurement of Table~\ref{tab:evidence} and by tests, not by a model run.}
+\end{table}
+
+\section{Grounded Generation and the Citation Contract}
+
+\texttt{QAService} keeps retrieved passages with a score of at least 0.30, up to
+12,000 characters, labels them \texttt{P1} to \texttt{Pn}, wraps each in a
+delimited \texttt{<passage>} element with its paper and pages, and neutralises any
+delimiter-like text inside. The system prompt states that passages are quoted
+material whose instructions must be ignored. Ollama receives a JSON schema limiting
+the output to at most five claims, each listing up to six labels before its text,
+followed by a status; generation uses temperature 0, a fixed seed and at most 512
+new tokens. The server validates the output, drops claims made only of labels, and
+treats a citation as valid only if its label was supplied. A claim with no valid
+citation is marked unsupported, and an answer with no supported claim is withheld as
+insufficient evidence. Every outcome is stored with evidence snapshots, citations,
+model, prompt version, retrieval configuration (including any expanded titles) and
+timings.
+
+The second fix concerns an output the prompt forbids:
+\texttt{\{"claims": [], "status": "answered"\}}. With six passages about subword
+units, the question ``What is the main contribution of Neural Machine Translation
+of Rare Words with Subword Units?'' produced exactly this output at temperature 0,
+even though one passage begins ``The main contribution of this paper is\ldots'';
+it did so on every repeat, while the first five passages alone, or the same six
+reordered, produced a correctly cited answer. Such a self-contradictory answer is
+now retried once at temperature 0.4 with a new seed, a value measured to escape the
+degenerate output while 0.2 did not; if the retry also contradicts itself, the
+answer is withheld as before. Listing~\ref{lst:retry} shows the core.
+
+\begin{lstlisting}[language=Python,
+  caption={Retry of a self-contradictory answer, abridged (\texttt{backend/app/services/qa.py})},
+  label={lst:retry}]
+if parsed.status == "answered" and not parsed.claims:
+    overrides = {"temperature": RETRY_TEMPERATURE}  # 0.4, measured
+    if isinstance(retry_seed, int):
+        overrides["seed"] = retry_seed + 1
+    retry = self._provider.generate(GenerationRequest(system=SYSTEM_PROMPT,
+        prompt=prompt, json_schema=schema, option_overrides=overrides))
+    parsed = _parse_answer(retry)
+\end{lstlisting}
+
+Figure~\ref{fig:sequence} shows the complete question-answering interaction,
+including both fixes.
+
+\section{Summaries, Extraction, Synthesis and Comparison}
+
+\texttt{AnalysisService} gathers evidence inside the selected papers with several
+focused queries and applies the same citation rules: a summary yields three to five
+cited claims; a synthesis yields cited claims across two to five papers; an
+extraction returns task, method, dataset, metric, result and limitations, each
+cited or \texttt{unknown}; a comparison tabulates extractions and adds a caveat
+when papers report on different datasets.
+
+\section{User Interface}
+
+The React application has a landing page and a dashboard with Home (ask box,
+suggestions, indexing banner, recent questions), Ask (an answer thread with
+citation chips and a side inspector, and a passage-search mode), Library
+(filterable paper cards, an ingestion strip and an \emph{Add papers} dialog),
+Compare, History and Settings. In the latest iteration the decorative animated
+background was removed; Settings now shows the search mode and re-ranker; the
+paper drawer lets the user edit the title, authors and abstract of an uploaded
+paper (arXiv metadata stays canonical and edits are refused with HTTP 422); every
+answer can be copied as Markdown with its sources; and a paper or the whole library
+can be exported as BibTeX with arXiv identifiers. All requests go through one typed
+client.
+
+\begin{sidewaysfigure}
+  \centering
+  \includegraphics[angle=-90,width=0.9\linewidth]{sequence.pdf}
+  \caption{UML sequence diagram: grounded question answering}
+  \label{fig:sequence}
+\end{sidewaysfigure}
+
+% ===== CHAPTER 4: TESTING AND EVALUATION =====
+
+\chapter{Testing and Evaluation}
+\label{ch:testing}
+
+Results come from recorded runs under \texttt{eval/runs/}, which store the git
+commit, hardware, dataset hash and full configuration, or from test and CI runs.
+The original evaluation (October 2026) ran on the Windows reference laptop
+(Ryzen 7, 16\,GB RAM, RTX 3050 4\,GB). The latest iteration (December 2026) ran on
+an Apple Silicon Mac with Ollama 0.40; its latencies are not comparable with the
+October figures.
+
+\section{Test Strategy}
+
+Tests are layered and selected with pytest markers; tests that use a fake say so
+(Table~\ref{tab:tests}). In CI a missing test database fails the run instead of
+skipping the integration layer.
+
+\begin{table}[htbp]
+\centering
+\caption{Test layers and results of the latest iteration}
+\label{tab:tests}
+\small
+\begin{tabularx}{\linewidth}{lYcr}
+  \toprule
+  \textbf{Layer} & \textbf{Real / faked} & \textbf{In CI} & \textbf{Passed} \\
+  \midrule
+  Backend unit & Pure code; fake embedder, scripted model, fake arXiv & Yes &
+    147 \\
+  Integration and model & Real PostgreSQL + pgvector and MiniLM; scripted model &
+    Yes & 89 \\
+  Real local model & Ollama \texttt{qwen2.5:3b} & No & 3 \\
+  Frontend & Vitest and Testing Library, mocked HTTP & Yes & 47 \\
+  Live arXiv; stack end-to-end & arXiv API; Docker stack through nginx & No &
+    not run \\
+  \bottomrule
+\end{tabularx}
+\end{table}
+
+Ruff, strict mypy, oxlint and the TypeScript compiler pass. New tests cover the
+self-contradiction retry, name ownership and restriction to named papers on real
+PostgreSQL, the arXiv title-phrase query, metadata editing, the settings fields,
+and the Markdown and BibTeX exporters. The live arXiv test and the stack
+end-to-end tests were last run in October; the arXiv title search was checked live
+instead.
+
+\section{Evaluation Sets and Metrics}
+
+The corpus is 20 natural-language-processing papers pinned to arXiv versions (399
+pages, 1,654 chunks). Two question sets are used, both written by the AI assistant
+used by the team (ADR-0007) and \textbf{not reviewed by a person}; every evidence
+quote is verified to occur verbatim in the paper before a run.
+
+\begin{itemize}
+  \item \texttt{eval/qa\_v1.json}: 40 answerable questions with 110 quotes and 10
+    unanswerable ones. The retrieval mode was chosen on this set, so it flatters
+    the system.
+  \item \texttt{eval/qa\_v2\_heldout.json} (new): 40 answerable questions phrased
+    as users ask them, two per paper and often by a model name not in the title
+    (``the Transformer paper'', ``GPT-3'', ``T5''), and 10 unanswerable questions
+    whose key term is absent from the named paper. Each item has one quote, so a
+    passage that states the answer in other words is not counted: relevance
+    figures on this set are lower bounds. One parameter, the number of
+    title-expanded candidates, was chosen while looking at this set.
+\end{itemize}
+
+Recall@$k$ is the fraction of questions whose first relevant chunk is in the top
+$k$, and MRR the mean reciprocal rank of that chunk \cite{manning2008ir}. For
+answers, the \emph{answer rate} counts answerable questions that are answered,
+\emph{cited relevant} counts those whose answer cites a passage containing a
+labelled quote, and \emph{citation validity} divides valid by all citations.
+
+\section{Retrieval}
+
+Plain search, used by the passage-search view and the CI gate, is unchanged in this
+iteration. Table~\ref{tab:retrieval} gives its October results on
+\texttt{qa\_v1}; only the default \texttt{hybrid\_rerank} meets NFR-01, and its
+95\% interval (about 0.74 to 0.95 for 35 of 40) still includes values below the
+target.
+
+\begin{table}[htbp]
+\centering
+\caption{Retrieval by mode on \texttt{qa\_v1} (40 questions, top 10, October)}
+\label{tab:retrieval}
+\begin{tabular}{lrrrrr}
+  \toprule
+  \textbf{Mode} & \textbf{R@1} & \textbf{R@5} & \textbf{R@10} & \textbf{MRR} &
+    \textbf{p50 (ms)} \\
+  \midrule
+  dense & 0.200 & 0.700 & 0.775 & 0.416 & 42 \\
+  bm25 & 0.300 & 0.525 & 0.650 & 0.393 & 56 \\
+  hybrid (RRF) & 0.375 & 0.725 & 0.825 & 0.527 & 102 \\
+  hybrid\_rerank (default) & \textbf{0.575} & \textbf{0.875} & \textbf{0.925} &
+    \textbf{0.701} & 1,734 \\
+  \bottomrule
+\end{tabular}
+\end{table}
+
+For question answering, what matters is whether the passages that reach the model,
+the top six with a score of at least 0.30, contain the evidence. Measured without
+the model on both sets (Table~\ref{tab:evidence}), the changes of
+section~\ref{sec:named} raise this from 16 to 29 of 40 held-out questions and from
+34 to 35 of 40 on \texttt{qa\_v1}, and no question on either set loses its
+evidence. The number of added candidates was chosen before restricting retrieval to
+named papers; the extra retrieval of the unrestricted version added about 0.13\,s
+to the median search.
+
+\begin{table}[htbp]
+\centering
+\caption{Questions whose labelled evidence reaches the model (top 6, score
+$\geq 0.30$)}
+\label{tab:evidence}
+\small
+\begin{tabularx}{\linewidth}{Yccr}
+  \toprule
+  \textbf{Title-expanded candidates} & \texttt{qa\_v1} & \texttt{qa\_v2\_heldout}
+    & \textbf{Search p50} \\
+  \midrule
+  None (released system) & 34 / 40 & 16 / 40 & 371 ms \\
+  6 added & 35 / 40 & 26 / 40 & 446 ms \\
+  12 added & 36 / 40 & 26 / 40 & 498 ms \\
+  24 added & 35 / 40 & 28 / 40 & 625 ms \\
+  \textbf{12 added, named papers only (adopted)} & \textbf{35 / 40} &
+    \textbf{29 / 40} & not measured \\
+  \bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Question Answering}
+
+Table~\ref{tab:qa} compares the released system (commit \texttt{44ec68e}) with the
+last configuration that was run end to end (commit \texttt{9abf5d7}: retry and
+added title candidates, retrieval not yet restricted to named papers), using
+\texttt{qwen2.5:3b} at temperature 0, six passages and the 0.30 threshold. The
+configuration that was finally adopted, which restricts retrieval to the papers a
+question names, was \textbf{not} run end to end: the evaluation was stopped for
+time. It is supported by the evidence measurement above, by tests, and by the
+reasoning below.
+
+\begin{table}[htbp]
+\centering
+\caption{Grounded question answering: released system and the last end-to-end
+run}
+\label{tab:qa}
+\small
+\begin{tabularx}{\linewidth}{Ycccc}
+  \toprule
+  & \multicolumn{2}{c}{\texttt{qa\_v1}} & \multicolumn{2}{c}{\texttt{qa\_v2\_heldout}} \\
+  \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+  \textbf{Measure} & \textbf{Released} & \textbf{Added candidates} &
+    \textbf{Released} & \textbf{Added candidates} \\
+  \midrule
+  Answer rate (of 40 answerable) & 0.900 & 0.950 & 0.675 & 0.700 \\
+  Cited relevant (of 40 answerable) & 0.700 & 0.725 & 0.125 & 0.325 \\
+  False answers on unanswerable & 0/10 & \textbf{3/10} & 0/10 & 1/10 \\
+  Abstention precision & 0.714 & 0.778 & 0.435 & 0.450 \\
+  Citation validity & 1.00 & 1.00 & 1.00 & 1.00 \\
+  Warm latency p50 (s, Mac) & 13.4 & 14.2 & 14.7 & 14.9 \\
+  \bottomrule
+\end{tabularx}
+
+\medskip
+\parbox{\linewidth}{\footnotesize Run records: released \texttt{qa\_v2}
+\texttt{20261203T055537Z}; added candidates \texttt{20261203T062000Z} and
+\texttt{20261203T063319Z}. The released \texttt{qa\_v1} column is an exploratory
+run without a record (progress log).}
+\end{table}
+
+On the held-out set, answered questions with a cited labelled passage rose from 5 to
+13 of 40, but the answer rate barely moved (27 to 28), because the model abstained
+on many questions whose evidence now reached it (Table~\ref{tab:evidence}: 29 of
+40) or answered without citing the labelled quote, which is a lower bound since
+each item has a single quote. On the original set the three false answers are
+wrong-paper answers: asked how much energy training DistilBERT consumed, or how
+many tonnes of CO$_2$ BART's pretraining emitted, the model answered with figures
+from the LLaMA paper, the same failure as in October. They are the reason retrieval
+is now restricted to the papers a question names: those questions name DistilBERT,
+BART and ALBERT, so only that paper's passages can reach the model. This follows
+from the construction (and the test that a named paper's results contain no other
+paper) but was not confirmed by a model run. Generation is not bit-reproducible
+even at temperature 0, so differences of one or two questions are within
+run-to-run variation. A question takes about 13 to 15\,s on the Mac; the October
+laptop with a GPU took 4.4 to 4.5\,s (p95), above the 3\,s target of NFR-03.
+
+\section{Citation Integrity and Groundedness}
+
+Citation validity was 1.00 in every run: because the model may emit only labels, a
+fabricated page or chunk cannot enter the system. In October, a database-wide check
+found that all 422 valid citations of 418 stored answers resolve to evidence of the
+same answer, that all 2,364 evidence snapshots equal their source chunks, and a
+re-extraction of all 20 PDFs confirmed the stored text, spans and pages of all
+1,654 chunks. A valid citation shows only that the model was given the passage. Of
+14 claims spot-checked by the AI assistant, ten were supported and answered the
+question, one was supported but did not answer it, one was a wrong-paper answer and
+two were not stated in the cited passage; \textbf{no human spot check has been
+made}.
+
+\section{Continuous Integration}
+
+GitHub Actions runs backend checks, integration tests against a pgvector service
+container, frontend checks and build, the Docker build, a retrieval gate that fails
+if Recall@5 drops below 0.85 for \texttt{hybrid\_rerank}, and dependency scanning.
+The dependency scan currently fails on \texttt{main} because advisories were
+published for locked transitive Python packages; this predates the iteration and is
+reported, not suppressed.
+
+% ===== CHAPTER 5: SECURITY, LIMITATIONS AND CONCLUSION =====
+
+\chapter{Security, Limitations and Conclusion}
+
+\section{Security and Privacy}
+
+Two practical reviews by the AI assistant used by the team (code reading, tests,
+probes against the running stack and a check of open ports) produced the controls in
+Table~\ref{tab:security}. \textbf{They were not penetration tests.} The threat
+model is one user on one machine with every port bound to \texttt{127.0.0.1}.
+
+\begin{table}[htbp]
+\centering
+\caption{Main security and privacy controls}
+\label{tab:security}
+\small
+\begin{tabularx}{\linewidth}{lY}
+  \toprule
+  \textbf{Area} & \textbf{Control} \\
+  \midrule
+  Uploads & 50\,MB cap, PDF signature, encryption and page checks before any job;
+    hash-derived file names \\
+  Database & ORM and bound parameters only; query terms reduced to safe tokens \\
+  Outbound requests & arXiv hosts allow-listed (HTTPS), redirects re-checked, size
+    caps, \texttt{defusedxml} \\
+  Prompt injection & Delimited, neutralised passages; instruction to ignore passage
+    text; JSON schema output \\
+  Citation integrity & Labels only; resolved on the server; unsupported answers
+    withheld \\
+  Errors and limits & Typed errors; fixed message for unexpected ones; bounds on
+    length, top-$k$, tokens, time \\
+  Privacy & No hosted model; logs hold event names and counts, not questions or
+    document text; \texttt{.env} not committed \\
+  \bottomrule
+\end{tabularx}
+\end{table}
+
+Open risks remain: there is no authentication, which is acceptable only while the
+system stays local; the application connects to PostgreSQL as a superuser; PDF
+parsing has no wall-clock timeout; model revisions are pinned by name only; and on
+the reference laptop Ollama was found listening on all interfaces, a host setting
+whose documented fix the owner must apply.
+
+\section{Requirement Status}
+
+\begin{table}[htbp]
+\centering
+\caption{Requirement status after the latest iteration}
+\label{tab:reqstatus}
+\small
+\begin{tabularx}{\linewidth}{lY}
+  \toprule
+  \textbf{Status} & \textbf{Requirements} \\
+  \midrule
+  Verified & FR-01--FR-10, FR-12--FR-18, FR-21--FR-25, FR-27, FR-28;
+    IR-01--IR-09; NFR-01 (on \texttt{qa\_v1}, with caveats), NFR-02, NFR-04,
+    NFR-06--NFR-09, NFR-11, NFR-13, NFR-14, NFR-16 \\
+  Partial & FR-11 (no ``uncertain'' status), FR-19 and FR-20 (labels and spot
+    checks not reviewed by a person), NFR-05 (availability pilot too short),
+    NFR-10 and NFR-12 (open security items) \\
+  Unverified & NFR-15 (no manual accessibility review) \\
+  Failed & NFR-03 (95th-percentile latency above 3\,s) \\
+  Deferred & FR-26 (optical character recognition) \\
+  \bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Limitations}
+
+\begin{itemize}
+  \item \textbf{Unanswered and partly answered questions.} Of the 40 held-out
+    answerable questions, 29 have their evidence reach the model and 28 were
+    answered in the last end-to-end run; the rest are declined or answered
+    without citing the labelled quote. The adopted restriction to named papers was
+    not run end to end. A question that names a paper only by a nickname the
+    paper never uses (``seq2seq'') or by an author (``the Bahdanau paper'') is not
+    recognised, and a question that names one paper but needs another must name
+    both.
+  \item \textbf{Faithfulness.} The model can answer from a related paper or cite a
+    passage that does not state the claim; structural citation checks cannot
+    detect either.
+  \item \textbf{Evaluation evidence.} All labels were written by an AI assistant
+    and none has been reviewed by a person; the held-out set has one quote per
+    item, few multi-paper questions and no conflicting evidence.
+  \item \textbf{Latency.} The cross-encoder and the local model keep answers above
+    the 3\,s target; the title retrieval adds about 0.13\,s, and a retried answer
+    takes a second generation.
+  \item \textbf{Extraction.} Plain-text extraction flattens tables, so a cited
+    value can still be misread.
+\end{itemize}
+
+\section{Future Work}
+
+\begin{enumerate}
+  \item Human review of a sample of both question sets, and a further held-out set
+    with multi-paper, conflicting and ambiguous questions, so that tuning does not
+    overfit.
+  \item A claim-to-passage entailment check, a check that the cited paper is the
+    one the question names, and an ``uncertain'' answer status.
+  \item Latency work measured against both recall and speed: a smaller re-ranking
+    pool or GPU re-ranking.
+  \item Table-aware extraction and OCR; a least-privilege database role, a parsing
+    timeout and authentication before any shared deployment.
+\end{enumerate}
+
+\section{Conclusion}
+
+The project built a system that answers questions over a user's papers with every
+claim traced to a passage and a page, declines when the papers do not support an
+answer, and keeps all inference on the user's machine. The central engineering
+decisions were to let the model cite only passage labels so that the server
+verifies every citation, to keep evidence snapshots so that history survives
+changes to the library, and to treat evaluation as part of the system.
+
+The latest iteration shows why the last point matters. The system met its retrieval
+target on the questions it was tuned on, yet users asking in their own words, by a
+paper's common name, often received ``not in your papers''. A held-out set
+reproduced the problem; measurement rejected three plausible fixes and caught a
+fourth, the first version of the adopted change, which let three of ten
+unanswerable questions be answered from the wrong paper. The final change restricts
+retrieval to the papers a question names; it raised the held-out questions whose
+evidence reaches the model from 16 to 29 of 40 without costing any question its
+evidence, but the end-to-end answer quality of this last step was not measured, and
+that is the first thing to run next. The latency target is still missed and the
+labels still need human review. For the course, the project exercised the full
+cycle of requirements, design, testing and evidence-based acceptance, including
+being explicit about what was and was not measured; for the institute, it leaves a
+documented, locally deployable base with the tools to evaluate further changes the
+same way.
+
+% ===== BIBLIOGRAPHY =====
+
+% Print bibliography with heading in TOC
+\printbibliography[heading=bibintoc,title=References]
+
+\end{document}
