@@ -1,4 +1,4 @@
-# ADR-0009: Title-Expanded Retrieval Candidates and One Retry of Self-Contradictory Answers
+# ADR-0009: Named-Paper Retrieval, Title-Expanded Candidates and One Retry of Self-Contradictory Answers
 
 - **Status**: Accepted (2026-12-03)
 - **Deciders**: Paarth Ganesh, Diya Jain
@@ -23,10 +23,13 @@ labelled evidence for 5.
 ## Decision
 
 1. **Named papers.** In Q&A retrieval (`SearchService.search(..., expand_titles=True)`, `hybrid_rerank` only) a paper
-   is *named* when the question contains the part of its title before a colon, or a name-like word (a digit or an
-   inner capital) that the paper *owns* in the index: at least 3 of its chunks contain it and it has at least twice
-   as many such chunks as any other paper. Failing both, a paper that supplies the top fused hit and two thirds of
-   the first `top_k` hits is used (paper-level feedback). At most three titles.
+   is *named* when the question contains its full title, the part of its title before a colon, or a name-like word
+   (a digit or an inner capital) that the paper *owns* in the index: at least 3 of its chunks contain it, it has at
+   least twice as many such chunks as any other paper, and its first 3 chunks use it (where a paper introduces its
+   own method's name; "WMT", most frequent in T5, is not T5's name). At most three papers.
+   **Retrieval for a question that names papers is restricted to them**, like "Ask this paper"; a caller's explicit
+   paper filter wins. Failing a name, a paper that supplies the top fused hit and two thirds of the first `top_k`
+   hits is used for expansion only (paper-level feedback, inferred, never restricts).
 2. **Additive candidates.** For named papers, a second hybrid retrieval with the question plus the titles adds its
    best `2 x top_k` hits to the re-ranker's candidates. The re-ranker orders the union against the original
    question. Each candidate's `score` becomes the higher of its cosine with the question and with the expanded
@@ -46,10 +49,11 @@ Evidence that reaches the model (top 6, score >= 0.30) containing a labelled quo
 |---|---|---|---|
 | none (released) | 34/40 | 16/40 | 371 ms |
 | top_k | 35/40 | 26/40 | 446 ms |
-| **2 x top_k (adopted)** | **36/40** | **26/40** | **498 ms** |
+| 2 x top_k | 36/40 | 26/40 | 498 ms |
 | 4 x top_k | 35/40 | 28/40 | 625 ms |
+| **2 x top_k, named papers only (adopted)** | **35/40** | **29/40** | not measured |
 
-End-to-end Q&A results are in `docs/evaluation/rag-evaluation-report.md` and the progress log.
+End-to-end Q&A results are in the progress log. **The adopted configuration (restriction to named papers) was not run end to end**; the last end-to-end run (commit `9abf5d7`, records `20261203T062000Z`, `20261203T063319Z`) is the configuration without the restriction.
 
 ## Alternatives rejected (measured on qa_v1)
 
@@ -59,6 +63,10 @@ End-to-end Q&A results are in `docs/evaluation/rag-evaluation-report.md` and the
   2/10 (exploratory run, output in the progress log).
 - **Pass four passages instead of six**: identical results (exploratory run).
 - **Retry at temperature 0.2**: still self-contradictory on the reproduced case.
+- **Additive candidates without restricting to named papers** (records `20261203T062000Z`, `20261203T063319Z`):
+  answer rate on qa_v1 0.95, but false answers on unanswerable questions 3/10 (DistilBERT's and BART's training
+  energy answered with LLaMA's figures). Restricting retrieval to the named papers addresses this documented
+  wrong-paper failure (FM-01).
 
 ## Consequences
 
@@ -69,3 +77,5 @@ End-to-end Q&A results are in `docs/evaluation/rag-evaluation-report.md` and the
   held out for this one parameter.
 - Names a paper never uses ("seq2seq" for Sutskever et al.) or author names ("the Bahdanau paper") are not
   recognised.
+- A question that names one paper but needs another for its answer must name both; otherwise it is answered from the
+  named paper only (or declined).
