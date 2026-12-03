@@ -35,3 +35,7 @@ models/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local AI-assistant context files (kept on disk, not in the repo)
+CLAUDE.md
+ANTIGRAVITY_CONTEXT.md
