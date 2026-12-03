@@ -1,4 +1,4 @@
-% UML use-case diagram. Use cases: report Table "Use cases" (UC-01..UC-13).
+% UML use-case diagram (UC-01..UC-14).
 % Source of truth: frontend views (frontend/src/features/*) and API routes (backend/app/api/v1/*).
 \begin{tikzpicture}[
     font=\scriptsize,
@@ -23,7 +23,7 @@
   \node[usecase] (uc01) at (4.4,-0.9)  {UC-01\\Discover papers on arXiv};
   \node[usecase] (uc02) at (4.4,-2.1)  {UC-02\\Import paper from arXiv};
   \node[usecase] (uc03) at (4.4,-3.3)  {UC-03\\Upload a PDF};
-  \node[usecase] (uc06) at (4.4,-4.5)  {UC-06\\Browse and manage corpus};
+  \node[usecase] (uc06) at (4.4,-4.5)  {UC-06\\Browse, edit, manage corpus};
   \node[usecase] (uc07) at (4.4,-5.7)  {UC-07\\Search passages};
   \node[usecase] (uc08) at (4.4,-6.9)  {UC-08\\Ask a question};
   \node[usecase] (uc10) at (4.4,-8.1)  {UC-10\\Summarise or extract paper};
@@ -34,6 +34,7 @@
   \node[usecase] (uc04) at (8.7,-3.3)  {UC-04\\Track ingestion job};
   \node[usecase] (uc05) at (8.7,-4.8)  {UC-05\\Retry failed job};
   \node[usecase] (uc09) at (8.7,-11.1) {UC-09\\Inspect citation};
+  \node[usecase] (uc14) at (8.7,-6.3)  {UC-14\\Export answer or BibTeX};
 
   % Actors
   \pic at (0,-5.8) {actor};
@@ -64,4 +65,6 @@
   \draw[dep] (uc05.north) -- node[stereo, right] {\guillemotleft extend\guillemotright} (uc04.south);
   \draw[dep] (uc09.north west) -- node[stereo, above, sloped] {\guillemotleft extend\guillemotright} (uc08.east);
   \draw[dep] (uc09.west) -- node[stereo, above, sloped] {\guillemotleft extend\guillemotright} (uc12.east);
+  \draw[dep] (uc14.south west) -- node[stereo, below, sloped] {\guillemotleft extend\guillemotright} (uc08.east);
+  \draw[dep] (uc14.north west) -- node[stereo, above, sloped] {\guillemotleft extend\guillemotright} (uc06.east);
 \end{tikzpicture}

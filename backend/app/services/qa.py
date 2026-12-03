@@ -9,7 +9,7 @@ history reflects what users saw.
 import logging
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import ValidationError
@@ -40,6 +40,24 @@ MODEL_ABSTAINED = (
 NO_VALID_CITATIONS = (
     "The model's answer cited no passage it was given, so it was withheld as unsupported."
 )
+
+RETRY_TEMPERATURE = 0.4
+"""Decoding temperature for the one self-contradiction retry in ``_generate``.
+
+Measured on qwen2.5:3b (see docs/evaluation/known-failure-modes.md FM-08): a question with
+excellent supporting evidence could deterministically produce ``{"claims": [], "status":
+"answered"}`` at temperature 0 regardless of retries with the same settings, while 0.4 and above
+reliably produced a correctly cited answer from the same prompt."""
+
+
+def _parse_answer(generation: GenerationResult) -> ModelAnswer:
+    try:
+        return ModelAnswer.model_validate_json(generation.text)
+    except ValidationError as exc:
+        detail = " (output was cut off at the token limit)" if generation.truncated else ""
+        raise MalformedModelOutputError(
+            f"The model's output did not match the required answer format{detail}"
+        ) from exc
 
 
 @dataclass(frozen=True)
@@ -137,11 +155,13 @@ class QAService:
             raise InvalidInputError(f"top_k must be between 1 and {self._limits.max_top_k}")
 
         started = time.perf_counter()
-        retrieval = self._search.search(cleaned, k, paper_ids)
+        retrieval = self._search.search(cleaned, k, paper_ids, expand_titles=True)
         evidence = _select_evidence(
             retrieval.hits, self._limits.min_score, self._limits.max_context_chars
         )
         config = self._config(k, paper_ids, retrieval.embedding_model)
+        config["expanded_titles"] = list(retrieval.expanded_titles)
+        config["named_papers"] = list(retrieval.named_titles)
 
         if not evidence:
             outcome = _Outcome(AnswerStatus.INSUFFICIENT_EVIDENCE, NO_RELEVANT_PASSAGES)
@@ -157,20 +177,29 @@ class QAService:
 
     def _generate(self, question: str, evidence: list[_Evidence]) -> _Outcome:
         passages = [e.passage for e in evidence]
+        prompt = build_prompt(question, passages)
+        schema = answer_json_schema()
         generation = self._provider.generate(
-            GenerationRequest(
-                system=SYSTEM_PROMPT,
-                prompt=build_prompt(question, passages),
-                json_schema=answer_json_schema(),
-            )
+            GenerationRequest(system=SYSTEM_PROMPT, prompt=prompt, json_schema=schema)
         )
-        try:
-            parsed = ModelAnswer.model_validate_json(generation.text)
-        except ValidationError as exc:
-            detail = " (output was cut off at the token limit)" if generation.truncated else ""
-            raise MalformedModelOutputError(
-                f"The model's output did not match the required answer format{detail}"
-            ) from exc
+        parsed = _parse_answer(generation)
+
+        if parsed.status == "answered" and not parsed.claims:
+            # Self-contradictory: the system prompt requires "insufficient_evidence" when no
+            # passage states the answer, so "answered" with zero claims should never happen.
+            logger.warning(
+                "model_self_contradiction_retry", extra={"question_chars": len(question)}
+            )
+            overrides: dict[str, Any] = {"temperature": RETRY_TEMPERATURE}
+            retry_seed = self._provider.options.get("seed")
+            if isinstance(retry_seed, int):
+                overrides["seed"] = retry_seed + 1
+            retry_request = GenerationRequest(
+                system=SYSTEM_PROMPT, prompt=prompt, json_schema=schema, option_overrides=overrides
+            )
+            retry = self._provider.generate(retry_request)
+            parsed = _parse_answer(retry)
+            generation = replace(retry, duration_ms=generation.duration_ms + retry.duration_ms)
 
         checked = check_citations(parsed, {p.label for p in passages})
         if checked.invalid_citation_count or checked.dropped_claims:

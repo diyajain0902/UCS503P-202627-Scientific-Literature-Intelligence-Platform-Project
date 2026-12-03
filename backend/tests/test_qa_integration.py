@@ -174,6 +174,28 @@ def test_model_abstention_is_reported(env: Env) -> None:
     assert body["evidence"]
 
 
+def test_self_contradiction_retries_once_at_higher_temperature(env: Env) -> None:
+    """``status: "answered"`` with no claims is self-contradictory (FM-08); retried once."""
+    env.provider.responses = [
+        answer_json(status="answered"),
+        answer_json(("The base model uses eight attention heads.", ["P1"])),
+    ]
+    body = _ask(env, QUESTION)
+    assert body["status"] == "answered" and body["reason"] is None
+    assert len(env.provider.requests) == 2
+    assert env.provider.requests[0].option_overrides is None
+    assert env.provider.requests[1].option_overrides == {"temperature": 0.4}
+
+
+def test_self_contradiction_persisting_after_retry_is_withheld(env: Env) -> None:
+    """If the retry is also self-contradictory, the existing no-valid-citation outcome applies."""
+    env.provider.responses = [answer_json(status="answered"), answer_json(status="answered")]
+    body = _ask(env, QUESTION)
+    assert body["status"] == "insufficient_evidence"
+    assert body["reason"] == NO_VALID_CITATIONS
+    assert len(env.provider.requests) == 2
+
+
 def test_no_relevant_passages_abstains_without_calling_the_model(
     sessions: sessionmaker[Session], database_url: str, tmp_path: Path
 ) -> None:

@@ -14,6 +14,9 @@ class GenerationRequest:
     prompt: str
     json_schema: dict[str, Any]
     """JSON Schema the output must follow (passed to the model's constrained decoding)."""
+    option_overrides: dict[str, Any] | None = None
+    """Per-request overrides merged over the provider's configured options (e.g. a retry's
+    temperature); recorded options for the answer stay the provider's own, unoverridden values."""
 
 
 @dataclass(frozen=True)

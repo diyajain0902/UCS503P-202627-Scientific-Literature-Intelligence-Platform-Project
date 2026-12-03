@@ -7,7 +7,15 @@ import pytest
 
 from app.core.errors import InvalidInputError
 from app.db.models import Chunk, Paper
-from app.retrieval.search import ChunkHit, bm25_terms, search_hybrid_chunks
+from app.retrieval.search import (
+    ChunkHit,
+    bm25_terms,
+    dominant_paper,
+    looks_like_name,
+    search_hybrid_chunks,
+    title_aliases,
+    titles_named_in,
+)
 from app.services.search import SearchService
 
 
@@ -131,3 +139,52 @@ def test_describe_records_retrieval_configuration() -> None:
         "sparse_weight": 1.0,
         "reranker_model": "ce",
     }
+
+
+LIBRARY = [
+    "LLaMA: Open and Efficient Foundation Language Models",
+    "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter",
+    "Attention Is All You Need",
+]
+
+
+def test_title_aliases_take_the_name_before_the_colon() -> None:
+    assert title_aliases(LIBRARY[0]) == ["LLaMA"]
+    assert title_aliases(LIBRARY[2]) == ["DistilBERT, a distilled version of BERT", "DistilBERT"]
+    assert title_aliases("Attention Is All You Need") == []
+    assert title_aliases("X: too short") == []
+
+
+def test_short_paper_names_expand_to_full_titles() -> None:
+    assert titles_named_in("What is the main contribution of LLaMA?", LIBRARY) == [LIBRARY[0]]
+    assert titles_named_in("how is distilbert trained?", LIBRARY) == [LIBRARY[2]]
+
+
+def test_expansion_needs_a_whole_word_and_skips_titles_already_present() -> None:
+    # "BERT" inside "DistilBERT" is not a mention of BERT.
+    assert titles_named_in("How is DistilBERT trained?", LIBRARY) == [LIBRARY[2]]
+    assert titles_named_in(f"Summarize {LIBRARY[0]}", LIBRARY) == []
+    assert titles_named_in("How do transformers use attention?", LIBRARY) == []
+
+
+def _hits_from(*papers: Paper) -> list[ChunkHit]:
+    hits = []
+    for paper in papers:
+        hit = make_hit("passage text")
+        hits.append(ChunkHit(chunk=hit.chunk, paper=paper, score=0.5))
+    return hits
+
+
+def test_dominant_paper_needs_the_top_hit_and_two_thirds_of_hits() -> None:
+    a = Paper(id=uuid.uuid4(), title="LLaMA: Open and Efficient Foundation Language Models")
+    b = Paper(id=uuid.uuid4(), title="Attention Is All You Need")
+    assert dominant_paper(_hits_from(a, a, a, a, b, b)) == a.title
+    assert dominant_paper(_hits_from(a, a, a, b, b, b)) is None
+    assert dominant_paper(_hits_from(b, a, a, a, a, a)) is None  # top hit from another paper
+    assert dominant_paper(_hits_from(a)) is None
+
+
+def test_only_name_like_words_can_name_a_paper() -> None:
+    assert all(looks_like_name(t) for t in ["GPT-3", "T5", "fastText", "ELMo", "LoRA", "word2vec"])
+    assert not any(looks_like_name(t) for t in ["main", "Transformer", "score", "2017", "a"])

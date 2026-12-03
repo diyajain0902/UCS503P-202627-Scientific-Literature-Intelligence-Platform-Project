@@ -1,0 +1,162 @@
+\chapter{Testing and Evaluation}\label{ch:testing}
+
+Results come from recorded runs under \code{eval/runs/}, which store the git commit, hardware, dataset hash and full
+configuration, or from test and CI runs. The original evaluation (October 2026) ran on the Windows reference laptop
+(Ryzen 7, 16\,GB RAM, RTX 3050 4\,GB). The latest iteration (December 2026) ran on an Apple Silicon Mac with Ollama
+0.40; its latencies are not comparable with the October figures.
+
+\section{Test Strategy}
+
+Tests are layered and selected with pytest markers; tests that use a fake say so (\autoref{tab:testlayers}). In CI a
+missing test database fails the run instead of skipping the integration layer.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Test layers and results of the latest iteration}\label{tab:testlayers}
+  {\small
+  \begin{tabularx}{\textwidth}{@{}lLlr@{}}
+    \toprule
+    \textbf{Layer} & \textbf{Real / faked} & \textbf{In CI} & \textbf{Passed} \\
+    \midrule
+    Backend unit & Pure code; fake embedder, scripted model, fake arXiv & Yes & 147 \\
+    Integration and model & Real PostgreSQL + pgvector and MiniLM; scripted model & Yes & 89 \\
+    Real local model & Ollama \code{qwen2.5:3b} & No & 3 \\
+    Frontend & Vitest and Testing Library, mocked HTTP & Yes & 47 \\
+    Live arXiv; stack end-to-end & arXiv API; Docker stack through nginx & No & not run \\
+    \bottomrule
+  \end{tabularx}
+  }
+\end{table}
+
+Ruff, strict mypy, oxlint and the TypeScript compiler pass. New tests cover the self-contradiction retry, name
+ownership and restriction to named papers on real PostgreSQL, the arXiv title-phrase query, metadata editing, the
+settings fields, and the Markdown and BibTeX exporters. The live arXiv test and the stack end-to-end tests were last
+run in October; the arXiv title search was checked live instead.
+
+\section{Evaluation Sets and Metrics}
+
+The corpus is 20 natural-language-processing papers pinned to arXiv versions (399 pages, 1{,}654 chunks). Two
+question sets are used, both written by the AI assistant used by the team (ADR-0007) and \textbf{not reviewed by a
+person}; every evidence quote is verified to occur verbatim in the paper before a run.
+\begin{itemize}
+  \item \code{eval/qa\_v1.json}: 40 answerable questions with 110 quotes and 10 unanswerable ones. The retrieval mode
+        was chosen on this set, so it flatters the system.
+  \item \code{eval/qa\_v2\_heldout.json} (new): 40 answerable questions phrased as users ask them, two per paper and
+        often by a model name not in the title (``the Transformer paper'', ``GPT-3'', ``T5''), and 10 unanswerable
+        questions whose key term is absent from the named paper. Each item has one quote, so a passage that states the
+        answer in other words is not counted: relevance figures on this set are lower bounds. One parameter, the
+        number of title-expanded candidates, was chosen while looking at this set.
+\end{itemize}
+Recall@$k$ is the fraction of questions whose first relevant chunk is in the top $k$, and MRR the mean reciprocal rank
+of that chunk \cite{manning2008ir}. For answers, the \emph{answer rate} counts answerable questions that are answered,
+\emph{cited relevant} counts those whose answer cites a passage containing a labelled quote, and \emph{citation
+validity} divides valid by all citations.
+
+\section{Retrieval}
+
+Plain search, used by the passage-search view and the CI gate, is unchanged in this iteration.
+\autoref{tab:retrieval} gives its October results on \code{qa\_v1}; only the default \code{hybrid\_rerank} meets
+NFR-01, and its 95\% interval (about 0.74 to 0.95 for 35 of 40) still includes values below the target.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Retrieval by mode on \code{qa\_v1} (40 questions, top 10, October)}\label{tab:retrieval}
+  {\small
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    \textbf{Mode} & \textbf{R@1} & \textbf{R@5} & \textbf{R@10} & \textbf{MRR} & \textbf{p50 (ms)} \\
+    \midrule
+    dense & 0.200 & 0.700 & 0.775 & 0.416 & 42 \\
+    bm25 & 0.300 & 0.525 & 0.650 & 0.393 & 56 \\
+    hybrid (RRF) & 0.375 & 0.725 & 0.825 & 0.527 & 102 \\
+    hybrid\_rerank (default) & \textbf{0.575} & \textbf{0.875} & \textbf{0.925} & \textbf{0.701} & 1{,}734 \\
+    \bottomrule
+  \end{tabular}
+  }
+\end{table}
+
+For question answering, what matters is whether the passages that reach the model, the top six with a score of at
+least 0.30, contain the evidence. Measured without the model on both sets (\autoref{tab:evidence}), the changes of
+\autoref{sec:named} raise this from 16 to 29 of 40 held-out questions and from 34 to 35 of 40 on \code{qa\_v1}, and
+no question on either set loses its evidence. The number of added candidates was chosen before restricting retrieval
+to named papers; the extra retrieval of the unrestricted version added about 0.13\,s to the median search.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Questions whose labelled evidence reaches the model (top 6, score $\geq 0.30$)}\label{tab:evidence}
+  {\small
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    \textbf{Title-expanded candidates} & \textbf{\code{qa\_v1}} & \textbf{\code{qa\_v2\_heldout}} & \textbf{Search p50} \\
+    \midrule
+    None (released system) & 34 / 40 & 16 / 40 & 371\,ms \\
+    6 added & 35 / 40 & 26 / 40 & 446\,ms \\
+    12 added & 36 / 40 & 26 / 40 & 498\,ms \\
+    24 added & 35 / 40 & 28 / 40 & 625\,ms \\
+    \textbf{12 added, named papers only (adopted)} & \textbf{35 / 40} & \textbf{29 / 40} & not measured \\
+    \bottomrule
+  \end{tabular}
+  }
+\end{table}
+
+\section{Question Answering}
+
+\autoref{tab:qa} compares the released system (commit \code{44ec68e}) with the last configuration that was run end to
+end (commit \code{9abf5d7}: retry and added title candidates, retrieval not yet restricted to named papers), using
+\code{qwen2.5:3b} at temperature 0, six passages and the 0.30 threshold. The configuration that was finally adopted,
+which restricts retrieval to the papers a question names, was \textbf{not} run end to end: the evaluation was stopped
+for time. It is supported by the evidence measurement above, by tests, and by the reasoning below.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Grounded question answering: released system and the last end-to-end run}\label{tab:qa}
+  {\small
+  \begin{tabularx}{\textwidth}{@{}Lrrrr@{}}
+    \toprule
+     & \multicolumn{2}{c}{\textbf{\code{qa\_v1}}} & \multicolumn{2}{c}{\textbf{\code{qa\_v2\_heldout}}} \\
+    \cmidrule(lr){2-3}\cmidrule(l){4-5}
+    \textbf{Measure} & \textbf{Released} & \textbf{Added candidates} & \textbf{Released} & \textbf{Added candidates} \\
+    \midrule
+    Answer rate (of 40 answerable) & 0.900 & 0.950 & 0.675 & 0.700 \\
+    Cited relevant (of 40 answerable) & 0.700 & 0.725 & 0.125 & 0.325 \\
+    False answers on unanswerable & 0/10 & \textbf{3/10} & 0/10 & 1/10 \\
+    Abstention precision & 0.714 & 0.778 & 0.435 & 0.450 \\
+    Citation validity & 1.00 & 1.00 & 1.00 & 1.00 \\
+    Warm latency p50 (s, Mac) & 13.4 & 14.2 & 14.7 & 14.9 \\
+    \bottomrule
+  \end{tabularx}
+  }
+
+  \smallskip
+  {\footnotesize Run records: released \code{qa\_v2} \code{20261203T055537Z}; added candidates \code{20261203T062000Z}
+  and \code{20261203T063319Z}. The released \code{qa\_v1} column is an exploratory run without a record (progress log).}
+\end{table}
+
+On the held-out set, answered questions with a cited labelled passage rose from 5 to 13 of 40, but the answer rate
+barely moved (27 to 28), because the model abstained on many questions whose evidence now reached it
+(\autoref{tab:evidence}: 29 of 40) or answered without citing the labelled quote, which is a lower bound since each
+item has a single quote. On the original set the three false answers are wrong-paper answers: asked how much energy
+training DistilBERT consumed, or how many tonnes of CO$_2$ BART's pre-training emitted, the model answered with
+figures from the LLaMA paper, the same failure as in October. They are the reason retrieval is now restricted to the
+papers a question names: those questions name DistilBERT, BART and ALBERT, so only that paper's passages can reach
+the model. This follows from the construction (and the test that a named paper's results contain no other paper) but
+was not confirmed by a model run. Generation is not bit-reproducible even at temperature 0, so differences of one or two
+questions are within run-to-run variation. A question takes about 13 to 15\,s on the Mac; the October laptop with a
+GPU took 4.4 to 4.5\,s (p95), above the 3\,s target of NFR-03.
+
+\section{Citation Integrity and Groundedness}
+
+Citation validity was 1.00 in every run: because the model may emit only labels, a fabricated page or chunk cannot
+enter the system. In October, a database-wide check found that all 422 valid citations of 418 stored answers resolve
+to evidence of the same answer, that all 2{,}364 evidence snapshots equal their source chunks, and a re-extraction of
+all 20 PDFs confirmed the stored text, spans and pages of all 1{,}654 chunks. A valid citation shows only that the
+model was given the passage. Of 14 claims spot-checked by the AI assistant, ten were supported and answered the question,
+one was supported but did not answer it, one was a wrong-paper answer and two were not stated in the cited passage;
+\textbf{no human spot check has been made}.
+
+\section{Continuous Integration}
+
+GitHub Actions runs backend checks, integration tests against a pgvector service container, frontend checks and
+build, the Docker build, a retrieval gate that fails if Recall@5 drops below 0.85 for \code{hybrid\_rerank}, and
+dependency scanning. The dependency scan currently fails on \code{main} because advisories were published for locked
+transitive Python packages; this predates the iteration and is reported, not suppressed.

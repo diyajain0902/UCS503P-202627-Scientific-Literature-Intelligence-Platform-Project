@@ -210,6 +210,19 @@ def build_search_query(text: str) -> str:
     return " AND ".join(f"all:{term}" for term in terms)
 
 
+def build_title_phrase_query(text: str) -> str | None:
+    """A quoted title-phrase query that keeps stop words, so a typed title ranks first.
+
+    Keyword search alone drops stop words ("Attention Is All You Need" -> Attention AND Need),
+    which matches thousands of papers; measured, the exact title then fell outside the top 10.
+    Terms are the same safe tokens as ``build_search_query``, so no quote can be injected.
+    """
+    terms = _QUERY_TERM.findall(text)
+    if len(terms) < 2:
+        return None
+    return 'ti:"' + " ".join(terms[:20]) + '"'
+
+
 class ArxivClient:
     """HTTP client for the arXiv export API and PDF host."""
 
@@ -295,14 +308,22 @@ class ArxivClient:
         return parse_atom_entry(response.content, arxiv_id)
 
     def search(self, text: str, max_results: int) -> list[ArxivMetadata]:
+        """Title-phrase matches first, then keyword matches (duplicates removed)."""
+        limit = min(max(max_results, 1), MAX_SEARCH_RESULTS)
+        keyword_query = build_search_query(text)
+        results: list[ArxivMetadata] = []
+        phrase_query = build_title_phrase_query(text)
+        if phrase_query is not None:
+            results = self._query(phrase_query, limit)
+        seen = {r.arxiv_id for r in results}
+        results += [r for r in self._query(keyword_query, limit) if r.arxiv_id not in seen]
+        return results[:limit]
+
+    def _query(self, search_query: str, limit: int) -> list[ArxivMetadata]:
         response = self._get(
             self._api_url,
             _MAX_METADATA_BYTES,
-            params={
-                "search_query": build_search_query(text),
-                "max_results": str(min(max(max_results, 1), MAX_SEARCH_RESULTS)),
-                "sortBy": "relevance",
-            },
+            params={"search_query": search_query, "max_results": str(limit), "sortBy": "relevance"},
         )
         return parse_atom_feed(response.content)
 

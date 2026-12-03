@@ -1,0 +1,137 @@
+\chapter{Implementation}\label{ch:implementation}
+
+File paths are relative to the repository root.
+
+\section{Ingestion and Provenance}
+
+The arXiv client (\code{backend/app/ingestion/arxiv.py}) parses identifiers, contacts only an allow-list of HTTPS
+hosts, waits three seconds between requests and parses feeds with \code{defusedxml}. Keyword search keeps only word
+characters, dots and hyphens, so input cannot inject query operators. Because keyword search drops stop words, a
+typed title such as ``Attention Is All You Need'' became \code{Attention AND Need}; measured against the live API,
+three of five exact titles then fell outside the top ten results. Search therefore first runs a quoted title-phrase
+query, whose results lead, and then the keyword query; the same five titles now come first.
+
+Uploads are read in blocks and rejected above 50\,MB; before a job exists, the file must have a PDF signature, open,
+be unencrypted, have at most 200 pages and contain a text layer. The SHA-256 detects duplicates and names the stored
+file, so user-supplied names never become paths. Extraction normalises each page's text and records the character
+offset at which every page starts. Chunking uses the embedding model's own tokenizer: 256-token windows (including two special tokens)
+advance by 216 tokens, and each chunk stores its exact text, character span and first and last page. The embedder normalises
+384-dimensional vectors on the CPU, keeping the GPU for generation, and a job writes all chunks of a document in one
+transaction.
+
+\section{Retrieval}
+
+\code{SearchService} supports four modes: dense (pgvector cosine distance), \code{bm25} (\code{ts\_rank\_cd} over a
+stored, GIN-indexed \code{tsvector}), \code{hybrid} (RRF of both, $k=60$) and the default \code{hybrid\_rerank}, in
+which the cross-encoder re-orders the 24 fused candidates for the usual top six. Every hit carries its cosine
+similarity as \code{score}, used by the evidence threshold in every mode, and the mode's ordering score separately.
+
+\section{Questions That Name a Paper}\label{sec:named}
+
+The held-out question set (\autoref{ch:testing}) showed that the released system failed most questions phrased as
+users phrase them. ``What is the main contribution of LLaMA?'' illustrates the cause. A bare name embeds far from the
+paper's abstract (cosine 0.23; with the full title in the query, 0.63), so the passage the cross-encoder ranked first
+fell below the 0.30 evidence threshold, and the only passage passing it was an unrelated results table. The fix
+lets a question that names a paper reach that paper's own wording. A paper counts as named when:
+\begin{enumerate}
+  \item the question contains the part of its title before a colon (``LLaMA'', ``BERT'');
+  \item the question contains a name-like word (a digit or an inner capital: ``GPT-3'', ``fastText'', ``ELMo'') that
+        the paper \emph{owns} in the index: at least three of its chunks contain the word and no other paper has
+        even half as many; this needs no list of names and works for papers added later; or
+  \item failing both, one paper supplies the top hit and two thirds of the first results (paper-level feedback).
+\end{enumerate}
+A question that contains a paper's full title also names it. For named papers the service runs a second retrieval
+with the question plus the paper's title and \emph{adds} its best twelve hits to the re-ranker's candidates; the
+re-ranker then orders the union against the original question, and a candidate's \code{score} becomes the higher of
+its cosines with the question and with the expanded question. When the question names papers explicitly (rules 1
+and 2, or the full title), both retrievals are restricted to those papers, as the ``Ask this paper'' action already
+did: without this, asked how much energy training DistilBERT consumed, the model answered with LLaMA's figure. A
+paper owns a name only if its first three chunks use it, so a dataset or metric that one long paper mentions most
+(``WMT'' in T5) is not taken for that paper's name. Paper-level feedback (rule 3) is inferred, so it only adds
+candidates; an explicit paper filter from the user always wins.
+
+The design was chosen by measurement (\autoref{tab:rejected}). Replacing the query with the expanded one helped
+questions about a paper as a whole but pushed out the passages that detail questions need. Lowering the threshold,
+or passing fewer passages, did not help. Adding candidates without restricting retrieval to the named papers kept
+the answer rate but let three of ten unanswerable questions be answered from the wrong paper.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Configurations tried (original 50-question set, local model)}\label{tab:rejected}
+  {\small
+  \begin{tabularx}{\textwidth}{@{}Lrrr@{}}
+    \toprule
+    \textbf{Configuration} & \textbf{Answer rate} & \textbf{Cited relevant} & \textbf{False answers} \\
+    \midrule
+    Released system & 0.900 & 0.700 & 0/10 \\
+    Evidence threshold lowered from 0.30 to 0.20 & 0.900 & 0.725 & \textbf{2/10} \\
+    Six passages reduced to four & 0.900 & 0.700 & 0/10 \\
+    With the retry; query \emph{replaced} by the title-expanded one & 0.825 & 0.650 & 0/10 \\
+    With the retry only & 0.950 & 0.750 & 0/10 \\
+    With the retry; candidates \emph{added}, retrieval not restricted & 0.950 & 0.725 & \textbf{3/10} \\
+    \textbf{Adopted: candidates added, retrieval restricted to named papers} & \multicolumn{3}{c}{not run end to end} \\
+    \bottomrule
+  \end{tabularx}
+  }
+
+  \smallskip
+  {\footnotesize Run records \code{20261203T054709Z}, \code{20261203T053107Z} and \code{20261203T062000Z} for rows 4 to 6. The
+  first three rows are exploratory runs without run records; their outputs are copied into the progress log. The
+  adopted configuration was verified by the evidence measurement of \autoref{tab:evidence} and by tests, not by a
+  model run.}
+\end{table}
+
+\section{Grounded Generation and the Citation Contract}
+
+\code{QAService} keeps retrieved passages with a score of at least 0.30, up to 12{,}000 characters, labels them
+\code{P1} to \code{Pn}, wraps each in a delimited \code{<passage>} element with its paper and pages, and neutralises
+any delimiter-like text inside. The system prompt states that passages are quoted material whose instructions must be
+ignored. Ollama receives a JSON schema limiting the output to at most five claims, each listing up to six labels
+before its text, followed by a status; generation uses temperature 0, a fixed seed and at most 512 new tokens. The
+server validates the output, drops claims made only of labels, and treats a citation as valid only if its label was
+supplied. A claim with no valid citation is marked unsupported, and an answer with no supported claim is withheld as
+insufficient evidence. Every outcome is stored with evidence snapshots, citations, model, prompt version, retrieval
+configuration (including any expanded titles) and timings.
+
+The second fix concerns an output the prompt forbids: \code{\{"claims": [], "status": "answered"\}}. With six
+passages about subword units, the question ``What is the main contribution of Neural Machine Translation of Rare
+Words with Subword Units?'' produced exactly this output at temperature 0, even though one passage begins ``The main
+contribution of this paper is\ldots''; it did so on every repeat, while the first five passages alone, or the same six
+reordered, produced a correctly cited answer. Such a self-contradictory answer is now retried once at temperature 0.4 with a new seed, a value
+measured to escape the degenerate output while 0.2 did not; if the retry also contradicts itself, the answer is
+withheld as before. \autoref{lst:retry} shows the core.
+
+\begin{lstlisting}[language=Python,caption={Retry of a self-contradictory answer, abridged (\code{backend/app/services/qa.py})},label=lst:retry]
+if parsed.status == "answered" and not parsed.claims:
+    overrides = {"temperature": RETRY_TEMPERATURE}   # 0.4, measured
+    if isinstance(retry_seed, int):
+        overrides["seed"] = retry_seed + 1
+    retry = self._provider.generate(GenerationRequest(system=SYSTEM_PROMPT,
+        prompt=prompt, json_schema=schema, option_overrides=overrides))
+    parsed = _parse_answer(retry)
+\end{lstlisting}
+
+\autoref{fig:uml-sequence} shows the complete question-answering interaction, including both fixes.
+
+\begin{sidewaysfigure}
+  \centering
+  \fitwide{figures/uml/sequence}
+  \caption{UML sequence diagram: grounded question answering}\label{fig:uml-sequence}
+\end{sidewaysfigure}
+
+\section{Summaries, Extraction, Synthesis and Comparison}
+
+\code{AnalysisService} gathers evidence inside the selected papers with several focused queries and applies the same
+citation rules: a summary yields three to five cited claims; a synthesis yields cited claims across two to five
+papers; an extraction returns task, method, dataset, metric, result and limitations, each cited or \code{unknown};
+a comparison tabulates extractions and adds a caveat when papers report on different datasets.
+
+\section{User Interface}
+
+The React application has a landing page and a dashboard with Home (ask box, suggestions, indexing banner, recent
+questions), Ask (an answer thread with citation chips and a side inspector, and a passage-search mode), Library
+(filterable paper cards, an ingestion strip and an \emph{Add papers} dialog), Compare, History and Settings. In the
+latest iteration the decorative animated background was removed; Settings now shows the search mode and re-ranker;
+the paper drawer lets the user edit the title, authors and abstract of an uploaded paper (arXiv metadata stays
+canonical and edits are refused with HTTP 422); every answer can be copied as Markdown with its sources; and a paper
+or the whole library can be exported as BibTeX with arXiv identifiers. All requests go through one typed client.

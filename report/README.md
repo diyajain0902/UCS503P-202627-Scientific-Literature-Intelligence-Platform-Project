@@ -6,13 +6,13 @@ the project compiles without depending on the TeX distribution's version).
 
 ## Build on Overleaf (the intended route)
 
-Overleaf's free plan has a short compile-time limit, and drawing all eight TikZ diagrams inside the full report
-exceeds it. The diagrams are therefore compiled once, separately:
+Overleaf's free plan has a short compile-time limit. To stay well inside it, the three TikZ diagrams can be compiled
+once, separately:
 
 1. Zip the `report/` folder and import it with *New Project → Upload Project* (don't drop the zip into an existing
    project: it would not be unpacked).
-2. **Diagrams:** *Menu* → **Main document: `figures.tex`**, **Compiler: pdfLaTeX** → *Recompile*. You get an
-   8-page PDF, one diagram per page. Download it (*Download PDF*).
+2. **Diagrams:** *Menu* → **Main document: `figures.tex`**, **Compiler: pdfLaTeX** → *Recompile*. You get a
+   3-page PDF, one diagram per page. Download it (*Download PDF*).
 3. Upload that PDF into the project's top level and name it exactly **`figures.pdf`**.
 4. **Report:** *Menu* → **Main document: `main.tex`** → *Recompile*. If references show as `[?]`, recompile once more
    (Overleaf runs Biber automatically).
@@ -45,11 +45,9 @@ Or by hand: `pdflatex main`, `biber main`, `pdflatex main`, `pdflatex main`.
 |------|----------|
 | `main.tex` | Entry point: preamble, title page, front matter, chapter and appendix order |
 | `figures.tex` | All diagrams, one per page; compile it to produce `figures.pdf` for `main.tex` |
-| `frontmatter/` | Abstract, abbreviations |
-| `chapters/01-…10-*.tex` | Chapters 1–10 |
-| `appendices/` | Setup, API and configuration, traceability matrix, run records |
-| `figures/uml/*.tex` | **Editable UML sources** (TikZ): use case, class (domain, services), sequence, activity, communication |
-| `figures/arch/*.tex` | Deployment and data-flow diagrams (TikZ) |
+| `frontmatter/` | Abstract |
+| `chapters/01-…05-*.tex` | Chapters 1–5 (introduction and background; requirements and design; implementation; testing and evaluation; security, limitations and conclusion) |
+| `figures/uml/*.tex` | **Editable UML sources** (TikZ): use case, class (domain model), sequence |
 | `references.bib` | Bibliography (biblatex, Biber); every entry checked on 2026-10-09 |
 | `tools/check_report.py` | Static checks (inputs, labels, citations, braces, environments, ASCII, escaping) |
 | `VALIDATION.md` | What was and was not verified |
@@ -57,3 +55,10 @@ Or by hand: `pdflatex main`, `biber main`, `pdflatex main`, `pdflatex main`.
 The UML diagrams are TikZ code compiled with the report, so the editable source and the rendered figure are the
 same file. PlantUML was not used because no Java runtime or PlantUML installation was available and the team chose
 the Overleaf-only route.
+
+## Length
+
+The report is limited to 16–25 pages including front matter and references. To meet it, chapters start on the next
+page instead of the next odd page (`\@openrightfalse` in `main.tex`), the contents lists chapters and sections only,
+and the bibliography is set in footnote size. Earlier versions (10 chapters, 4 appendices, 8 diagrams) are in the git
+history.

@@ -1,8 +1,12 @@
 import { useState } from 'react'
 import { api, errorMessage, type Paper } from '../../api/client'
 import { PaperAnalysis } from '../analysis/PaperAnalysis'
+import { papersToBibtex } from '../../ui/exporters'
 import { arxivAbsUrl, paperYear } from '../../ui/format'
+import { useCopy } from '../../ui/hooks'
 import { CloseButton, Overlay } from '../../ui/overlay'
+
+const CITE_LABELS = { idle: 'Copy BibTeX', copied: 'Copied', failed: 'Copy failed' } as const
 
 interface Props {
   paper: Paper
@@ -26,6 +30,7 @@ export function PaperDrawer({ paper, onClose, onDeleted, onUpdated, onAsk, onCom
   const [draftTitle, setDraftTitle] = useState(paper.title)
   const [draftAuthors, setDraftAuthors] = useState(paper.authors.join(', '))
   const [draftAbstract, setDraftAbstract] = useState(paper.abstract ?? '')
+  const [citeState, copy] = useCopy()
 
   async function remove() {
     setDeleting(true)
@@ -190,6 +195,9 @@ export function PaperDrawer({ paper, onClose, onDeleted, onUpdated, onAsk, onCom
         <span>
           {paper.page_count ?? '?'} pages · {paper.chunk_count} passages · added {new Date(paper.created_at).toLocaleDateString()}
         </span>
+        <button type="button" className="btn-text" onClick={() => copy(papersToBibtex([paper]))}>
+          <span aria-live="polite">{CITE_LABELS[citeState]}</span>
+        </button>
         {!confirming ? (
           <button type="button" className="btn-text btn-danger-text" aria-label="Delete paper" onClick={() => setConfirming(true)}>
             Delete

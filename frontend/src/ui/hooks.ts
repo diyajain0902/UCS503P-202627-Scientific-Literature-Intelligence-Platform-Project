@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 
 // Escape closes only the top-most open layer (modal over drawer over popover).
 const layers: RefObject<() => void>[] = []
@@ -40,4 +40,29 @@ export function useOutsideClick(ref: RefObject<HTMLElement | null>, active: bool
     document.addEventListener('mousedown', listener)
     return () => document.removeEventListener('mousedown', listener)
   }, [ref, active])
+}
+
+export type CopyState = 'idle' | 'copied' | 'failed'
+
+/** Copies text to the clipboard; the state reads "copied" or "failed" for two seconds. */
+export function useCopy(): [CopyState, (text: string) => void] {
+  const [state, setState] = useState<CopyState>('idle')
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  const copy = useCallback((text: string) => {
+    const settle = (next: CopyState) => {
+      setState(next)
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => setState('idle'), 2000)
+    }
+    if (!navigator.clipboard) {
+      settle('failed')
+      return
+    }
+    navigator.clipboard.writeText(text).then(
+      () => settle('copied'),
+      () => settle('failed'),
+    )
+  }, [])
+  return [state, copy]
 }

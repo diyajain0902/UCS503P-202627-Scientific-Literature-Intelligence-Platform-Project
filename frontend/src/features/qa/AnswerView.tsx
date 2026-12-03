@@ -1,7 +1,11 @@
 import { useState } from 'react'
 import { formatPages, type QAAnswer, type QAClaim, type QAEvidence } from '../../api/client'
+import { answerToMarkdown } from '../../ui/exporters'
 import { seconds } from '../../ui/format'
+import { useCopy } from '../../ui/hooks'
 import { toneForLabel } from '../../ui/tones'
+
+const COPY_LABELS = { idle: 'Copy', copied: 'Copied', failed: 'Copy failed' } as const
 import { SourceCard } from './SourceCard'
 
 function Claim({ claim, selected, onToggle }: { claim: QAClaim; selected: string | null; onToggle: (label: string) => void }) {
@@ -82,6 +86,7 @@ interface Props {
 export function AnswerView({ answer, selected: controlled, onSelect }: Props) {
   const [own, setOwn] = useState<string | null>(null)
   const [showDetails, setShowDetails] = useState(false)
+  const [copyState, copy] = useCopy()
   const selected = onSelect ? (controlled ?? null) : own
   const toggle = (label: string) => {
     const next = selected === label ? null : label
@@ -119,6 +124,14 @@ export function AnswerView({ answer, selected: controlled, onSelect }: Props) {
         <span>{seconds(answer.timings.latency_ms)}</span>
         <button type="button" className="btn-text" aria-expanded={showDetails} onClick={() => setShowDetails((s) => !s)}>
           {showDetails ? 'Hide details' : 'Details'}
+        </button>
+        <button
+          type="button"
+          className="btn-text"
+          title="Copy the answer and its sources as Markdown"
+          onClick={() => copy(answerToMarkdown(answer))}
+        >
+          <span aria-live="polite">{COPY_LABELS[copyState]}</span>
         </button>
       </div>
       {inline && <SourceCard evidence={inline} variant="inline" onClose={() => setOwn(null)} />}

@@ -73,6 +73,8 @@ class OllamaProvider:
 
     def generate(self, request: GenerationRequest) -> GenerationResult:
         started = time.perf_counter()
+        overrides = request.option_overrides
+        options = {**self.options, **overrides} if overrides else self.options
         body = self._post(
             {
                 "model": self.model_name,
@@ -80,7 +82,7 @@ class OllamaProvider:
                 "prompt": request.prompt,
                 "format": request.json_schema,
                 "stream": False,
-                "options": self.options,
+                "options": options,
                 "keep_alive": self._keep_alive,
             }
         )

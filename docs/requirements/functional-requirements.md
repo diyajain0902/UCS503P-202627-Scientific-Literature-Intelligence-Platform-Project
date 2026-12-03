@@ -34,6 +34,8 @@ Priority classes: **Required** (proposal scope), **Infrastructure** (needed to d
 | FR-24 | Hybrid retrieval (dense + BM25) with rank fusion. | Recommended | Retrieval upgrade | M6 |
 | FR-25 | Cross-encoder reranking, adopted only if it beats the baseline on the eval set within the latency budget. | Optional | Retrieval upgrade | M6 |
 | FR-26 | OCR for scanned PDFs. | Optional | — | Deferred; scanned PDFs are rejected with a clear error (FR-03) |
+| FR-27 | Copy an answer as Markdown: its claims with valid citation labels, then the cited sources (paper, pages, arXiv ID). | Recommended | — | Added 2026-12-03 |
+| FR-28 | Export a paper or the whole library as BibTeX (`@misc`, arXiv eprint fields where known, unique keys). | Recommended | — | Added 2026-12-03 |
 
 ## Infrastructure requirements
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CompareView, type CompareSeed } from '../features/analysis/CompareView'
 import { CorpusView } from '../features/corpus/CorpusView'
+import { ExportBibButton } from '../features/corpus/ExportBibButton'
 import { HomeView } from '../features/dashboard/HomeView'
 import { HistoryView } from '../features/history/HistoryView'
 import { AddPapersModal } from '../features/ingest/AddPapersModal'
@@ -103,9 +104,12 @@ export function AppShell({ view, onNavigate, onLanding, initialAddOpen = false }
           <h1 className="page-title">{TITLES[view]}</h1>
           <div className="header-actions">
             {view === 'library' && (
-              <button type="button" className="btn btn-dark btn-pill" onClick={() => setAddOpen(true)}>
-                + Add papers
-              </button>
+              <>
+                <ExportBibButton />
+                <button type="button" className="btn btn-dark btn-pill" onClick={() => setAddOpen(true)}>
+                  + Add papers
+                </button>
+              </>
             )}
             <BackendStatus />
           </div>

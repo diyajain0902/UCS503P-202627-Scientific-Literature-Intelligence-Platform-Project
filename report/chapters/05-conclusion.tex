@@ -1,0 +1,100 @@
+\chapter{Security, Limitations and Conclusion}\label{ch:conclusion}
+
+\section{Security and Privacy}
+
+Two practical reviews by the AI assistant used by the team (code reading, tests, probes against the running stack and
+a check of open ports) produced the controls in \autoref{tab:controls}. \textbf{They were not penetration tests.} The
+threat model is one user on one machine with every port bound to \code{127.0.0.1}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Main security and privacy controls}\label{tab:controls}
+  {\small
+  \begin{tabularx}{\textwidth}{@{}lL@{}}
+    \toprule
+    \textbf{Area} & \textbf{Control} \\
+    \midrule
+    Uploads & 50\,MB cap, PDF signature, encryption and page checks before any job; hash-derived file names \\
+    Database & ORM and bound parameters only; query terms reduced to safe tokens \\
+    Outbound requests & arXiv hosts allow-listed (HTTPS), redirects re-checked, size caps, \code{defusedxml} \\
+    Prompt injection & Delimited, neutralised passages; instruction to ignore passage text; JSON schema output \\
+    Citation integrity & Labels only; resolved on the server; unsupported answers withheld \\
+    Errors and limits & Typed errors; fixed message for unexpected ones; bounds on length, top-$k$, tokens, time \\
+    Privacy & No hosted model; logs hold event names and counts, not questions or document text; \code{.env} not committed \\
+    \bottomrule
+  \end{tabularx}
+  }
+\end{table}
+
+Open risks remain: there is no authentication, which is acceptable only while the system stays local; the
+application connects to PostgreSQL as a superuser; PDF parsing has no wall-clock timeout; model revisions are pinned
+by name only; and on the reference laptop Ollama was found listening on all interfaces, a host setting whose
+documented fix the owner must apply.
+
+\section{Requirement Status}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Requirement status after the latest iteration}\label{tab:req-summary}
+  {\small
+  \begin{tabularx}{\textwidth}{@{}lL@{}}
+    \toprule
+    \textbf{Status} & \textbf{Requirements} \\
+    \midrule
+    Verified & FR-01--FR-10, FR-12--FR-18, FR-21--FR-25, FR-27, FR-28; IR-01--IR-09; NFR-01 (on \code{qa\_v1}, with
+      caveats), NFR-02, NFR-04, NFR-06--NFR-09, NFR-11, NFR-13, NFR-14, NFR-16 \\
+    Partial & FR-11 (no ``uncertain'' status), FR-19 and FR-20 (labels and spot checks not reviewed by a person),
+      NFR-05 (availability pilot too short), NFR-10 and NFR-12 (open security items) \\
+    Unverified & NFR-15 (no manual accessibility review) \\
+    Failed & NFR-03 (95th-percentile latency above 3\,s) \\
+    Deferred & FR-26 (optical character recognition) \\
+    \bottomrule
+  \end{tabularx}
+  }
+\end{table}
+
+\section{Limitations}
+
+\begin{itemize}
+  \item \textbf{Unanswered and partly answered questions.} Of the 40 held-out answerable questions, 29 have their evidence reach the model and 28 were answered in the last end-to-end run; the rest are declined or answered without citing the labelled quote. The adopted restriction to named papers was not run end to end. A question that names a paper
+        only by a nickname the paper never uses (``seq2seq'') or by an author (``the Bahdanau paper'') is not
+        recognised, and a question that names one paper but needs another must name both.
+  \item \textbf{Faithfulness.} The model can answer from a related paper or cite a passage that does not state the
+        claim; structural citation checks cannot detect either.
+  \item \textbf{Evaluation evidence.} All labels were written by an AI assistant and none has been reviewed by a
+        person; the held-out set has one quote per item, few multi-paper questions and no conflicting evidence.
+  \item \textbf{Latency.} The cross-encoder and the local model keep answers above the 3\,s target; the title
+        retrieval adds about 0.13\,s, and a retried answer takes a second generation.
+  \item \textbf{Extraction.} Plain-text extraction flattens tables, so a cited value can still be misread.
+\end{itemize}
+
+\section{Future Work}
+
+\begin{enumerate}
+  \item Human review of a sample of both question sets, and a further held-out set with multi-paper, conflicting
+        and ambiguous questions, so that tuning does not overfit.
+  \item A claim-to-passage entailment check, a check that the cited paper is the one the question names, and an
+        ``uncertain'' answer status.
+  \item Latency work measured against both recall and speed: a smaller re-ranking pool or GPU re-ranking.
+  \item Table-aware extraction and OCR; a least-privilege database role, a parsing timeout and authentication
+        before any shared deployment.
+\end{enumerate}
+
+\section{Conclusion}
+
+The project built a system that answers questions over a user's papers with every claim traced to a passage and a
+page, declines when the papers do not support an answer, and keeps all inference on the user's machine. The central
+engineering decisions were to let the model cite only passage labels so that the server verifies every citation,
+to keep evidence snapshots so that history survives changes to the library, and to treat evaluation as part of the
+system.
+
+The latest iteration shows why the last point matters. The system met its retrieval target on the questions it was
+tuned on, yet users asking in their own words, by a paper's common name, often received ``not in your papers''. A
+held-out set reproduced the problem; measurement rejected three plausible fixes and caught a fourth, the first version
+of the adopted change, which let three of ten unanswerable questions be answered from the wrong paper. The final
+change restricts retrieval to the papers a question names; it raised the held-out questions whose evidence reaches the
+model from 16 to 29 of 40 without costing any question its evidence, but the end-to-end answer quality of this last
+step was not measured, and that is the first thing to run next. The latency target is still missed and the labels
+still need human review. For the course, the project exercised the full cycle of requirements, design, testing and
+evidence-based acceptance, including being explicit about what was and was not measured; for the institute, it
+leaves a documented, locally deployable base with the tools to evaluate further changes the same way.
