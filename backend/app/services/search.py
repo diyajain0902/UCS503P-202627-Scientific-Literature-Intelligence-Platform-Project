@@ -2,7 +2,7 @@
 
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -11,12 +11,17 @@ from app.core.errors import DependencyUnavailableError, InvalidInputError
 from app.retrieval.embedding import Embedder
 from app.retrieval.rerank import RerankerProtocol
 from app.retrieval.search import (
+    MAX_EXPANSION_TITLES,
     ChunkHit,
+    dominant_paper,
     installed_pgvector_version,
+    paper_titles,
+    papers_owning_terms,
     pgvector_version_problem,
     search_bm25_chunks,
     search_chunks,
     search_hybrid_chunks,
+    titles_named_in,
 )
 
 
@@ -25,9 +30,19 @@ class SearchResult:
     hits: list[ChunkHit]
     embedding_model: str
     took_ms: float
+    expanded_titles: tuple[str, ...] = ()
+    """Papers whose title-expanded query added candidates (named in the question, or dominant)."""
+
+
+def _cosine(hit: ChunkHit, vector: list[float]) -> float:
+    """Cosine similarity of unit vectors (the embedder normalises queries and chunks)."""
+    return float(sum(a * b for a, b in zip(hit.chunk.embedding, vector, strict=True)))
 
 
 class SearchService:
+    title_candidate_multiplier = 2
+    """Title-expanded candidates added per requested hit (see ``_add_title_candidates``)."""
+
     def __init__(
         self,
         session_factory: sessionmaker[Session],
@@ -80,6 +95,7 @@ class SearchService:
         top_k: int,
         paper_ids: list[uuid.UUID] | None = None,
         search_mode: str | None = None,
+        expand_titles: bool = False,
     ) -> SearchResult:
         cleaned = " ".join(query.split())
         if not cleaned:
@@ -96,38 +112,103 @@ class SearchService:
 
         started = time.perf_counter()
 
+        named: list[str] = []
+        expand = expand_titles and mode == "hybrid_rerank"
         with self._sessions() as session:
             self._require_supported_pgvector(session)
+            if expand:
+                named = titles_named_in(cleaned, paper_titles(session, paper_ids))
+                for title in papers_owning_terms(session, cleaned, paper_ids):
+                    if title not in named and title.casefold() not in cleaned.casefold():
+                        named.append(title)
+                named = named[:MAX_EXPANSION_TITLES]
 
-            vector = self._embedder.embed([cleaned])[0]
-            if mode == "dense":
-                hits = search_chunks(session, vector, top_k, paper_ids)
-            elif mode == "bm25":
-                hits = search_bm25_chunks(session, cleaned, vector, top_k, paper_ids)
-            else:
-                candidate_k = max(top_k * self._candidate_multiplier, 20)
-                fused = search_hybrid_chunks(
-                    session=session,
-                    query_vector=vector,
-                    query_text=cleaned,
-                    top_k=candidate_k if mode == "hybrid_rerank" else top_k,
-                    paper_ids=paper_ids,
-                    candidate_k=candidate_k,
-                    rrf_k=self._rrf_k,
-                    dense_weight=self._dense_weight,
-                    sparse_weight=self._sparse_weight,
+        vector = self._embedder.embed([cleaned])[0]
+        candidates = self._candidates(cleaned, vector, top_k, paper_ids, mode)
+        expanded: list[str] = []
+        if expand:
+            expanded = named
+            if not expanded:
+                # Paper-level feedback: if one paper dominates the first results, the question
+                # is about that paper even though it does not name it.
+                dominant = dominant_paper(candidates[:top_k])
+                if dominant is not None and dominant.casefold() not in cleaned.casefold():
+                    expanded = [dominant]
+            if expanded:
+                candidates = self._add_title_candidates(
+                    cleaned, vector, expanded, candidates, top_k, paper_ids
                 )
-                hits = fused[:top_k]
 
         if mode == "hybrid_rerank" and self._reranker is not None:
             # Runs after the session is released: inference does not need a DB connection.
-            hits = self._reranker.rerank(cleaned, fused, top_k)
+            hits = self._reranker.rerank(cleaned, candidates, top_k)
+        else:
+            hits = candidates[:top_k]
 
         return SearchResult(
             hits=hits,
             embedding_model=self._embedder.model_name,
             took_ms=round((time.perf_counter() - started) * 1000, 1),
+            expanded_titles=tuple(expanded),
         )
+
+    def _candidates(
+        self,
+        query: str,
+        vector: list[float],
+        top_k: int,
+        paper_ids: list[uuid.UUID] | None,
+        mode: str,
+    ) -> list[ChunkHit]:
+        """Ranked candidates: the final list for dense, bm25 and hybrid; the re-ranker's input
+        (``max(top_k * multiplier, 20)`` fused hits) for hybrid_rerank."""
+        with self._sessions() as session:
+            if mode == "dense":
+                return search_chunks(session, vector, top_k, paper_ids)
+            if mode == "bm25":
+                return search_bm25_chunks(session, query, vector, top_k, paper_ids)
+            candidate_k = max(top_k * self._candidate_multiplier, 20)
+            return search_hybrid_chunks(
+                session=session,
+                query_vector=vector,
+                query_text=query,
+                top_k=candidate_k if mode == "hybrid_rerank" else top_k,
+                paper_ids=paper_ids,
+                candidate_k=candidate_k,
+                rrf_k=self._rrf_k,
+                dense_weight=self._dense_weight,
+                sparse_weight=self._sparse_weight,
+            )
+
+    def _add_title_candidates(
+        self,
+        question: str,
+        vector: list[float],
+        titles: list[str],
+        candidates: list[ChunkHit],
+        top_k: int,
+        paper_ids: list[uuid.UUID] | None,
+    ) -> list[ChunkHit]:
+        """Add the best ``top_k`` hits for the question plus the paper's title to the candidates.
+
+        Additive, never a replacement: replacing the query with a title-expanded one was measured
+        to push detail passages out (answer rate 0.95 -> 0.825 on eval/qa_v1.json). The re-ranker
+        then orders the union against the original question. Each candidate's ``score`` becomes
+        the higher of its cosine with the question and with the expanded question, so a passage
+        about the named paper (a bare "LLaMA" embeds far from its abstract) can pass the evidence
+        threshold.
+        """
+        expanded = " ".join([question, *titles])
+        expanded_vector = self._embedder.embed([expanded])[0]
+        extra_k = top_k * self.title_candidate_multiplier
+        extra = self._candidates(expanded, expanded_vector, extra_k, paper_ids, "hybrid")
+        merged = {hit.chunk.id: hit for hit in candidates}
+        for hit in extra:
+            merged.setdefault(hit.chunk.id, hit)
+        return [
+            replace(hit, score=max(_cosine(hit, vector), _cosine(hit, expanded_vector)))
+            for hit in merged.values()
+        ]
 
     def _require_supported_pgvector(self, session: Session) -> None:
         """Fail with a clear 503 instead of a database error on an unsupported pgvector version."""

@@ -47,7 +47,9 @@ class ChunkHit:
     paper: Paper
     score: float
     """Cosine similarity between the query and chunk embeddings, in [-1, 1], in every search mode.
-    Evidence thresholds (``qa_min_score``) are calibrated on this value."""
+    Evidence thresholds (``qa_min_score``) are calibrated on this value. When Q&A adds candidates
+    for a paper the question names (``SearchService._add_title_candidates``), it is the higher of
+    the cosines with the question and with the question plus that paper's title."""
     rank_score: float | None = None
     """Mode-specific ordering score: BM25 ``ts_rank_cd``, RRF score, or cross-encoder logit.
     ``None`` for dense search, where ``score`` is the ordering score."""
@@ -79,6 +81,114 @@ def search_chunks(
         ChunkHit(chunk=chunk, paper=paper, score=1.0 - float(dist))
         for chunk, paper, dist in session.execute(statement).all()
     ]
+
+
+MAX_EXPANSION_TITLES = 3
+_MIN_ALIAS_CHARS = 3
+
+
+def title_aliases(title: str) -> list[str]:
+    """Short names a reader uses for a paper: the part before ':' and its first comma segment.
+
+    "LLaMA: Open and Efficient ..." -> ["LLaMA"]; titles without a colon have no alias.
+    """
+    if ":" not in title:
+        return []
+    head = title.split(":", 1)[0].strip()
+    aliases = [head, head.split(",", 1)[0].strip()]
+    return list(dict.fromkeys(a for a in aliases if len(a) >= _MIN_ALIAS_CHARS))
+
+
+def titles_named_in(question: str, titles: list[str]) -> list[str]:
+    """Titles whose short name appears as a whole word in the question but whose full title does
+    not, so the retrieval query can carry the descriptive title (a bare "LLaMA" embeds poorly)."""
+    folded = question.casefold()
+    matched: list[str] = []
+    for title in titles:
+        if title.casefold() in folded:
+            continue
+        for alias in title_aliases(title):
+            if re.search(rf"(?<!\w){re.escape(alias.casefold())}(?!\w)", folded):
+                matched.append(title)
+                break
+        if len(matched) == MAX_EXPANSION_TITLES:
+            break
+    return matched
+
+
+DOMINANT_SHARE = 2 / 3
+
+
+def dominant_paper(hits: list[ChunkHit], min_share: float = DOMINANT_SHARE) -> str | None:
+    """Title of the paper that owns the top hit and at least ``min_share`` of all hits, if any."""
+    if len(hits) < 2:
+        return None
+    top = hits[0].paper.id
+    share = sum(1 for hit in hits if hit.paper.id == top) / len(hits)
+    return hits[0].paper.title if share >= min_share else None
+
+
+MIN_TERM_CHUNKS = 3
+MIN_TERM_RATIO = 2.0
+_NAME_TOKEN = re.compile(r"\w+(?:[-.]\w+)*")
+
+
+def looks_like_name(token: str) -> bool:
+    """Model and method names carry a digit or an inner capital: GPT-3, T5, fastText, ELMo, LoRA.
+
+    Plain words ("main", "score", "Transformer") are left out: a long paper would otherwise
+    "own" generic words simply because it has the most chunks.
+    """
+    if len(token) < 2 or token.isdigit():
+        return False
+    return any(ch.isdigit() for ch in token) or any(ch.isupper() for ch in token[1:])
+
+
+def papers_owning_terms(
+    session: Session, question: str, paper_ids: list[uuid.UUID] | None = None
+) -> list[str]:
+    """Titles of papers that own a word of the question, measured on the indexed text.
+
+    A paper owns a word if at least ``MIN_TERM_CHUNKS`` of its chunks contain the word (stemmed,
+    stop words ignored, hyphenated names such as "GPT-3" kept whole) and it has at least
+    ``MIN_TERM_RATIO`` times as many such chunks as any other paper. Model names that are not in a
+    title ("GPT-3", "fastText", "ELMo") are found this way, for any paper added later, while
+    words common to many papers ("attention") own nothing. A ratio rather than a share keeps the
+    test stable as minor mentions accumulate in a growing library.
+    """
+    owners: list[str] = []
+    terms = [t for t in _NAME_TOKEN.findall(question) if looks_like_name(t)]
+    for term in dict.fromkeys(t.casefold() for t in terms):
+        query = func.plainto_tsquery("english", term)
+        statement = (
+            select(Paper.title, func.count().label("n"))
+            .select_from(Chunk)
+            .join(Document, Chunk.document_id == Document.id)
+            .join(Paper, Document.paper_id == Paper.id)
+            .where(Chunk.text_tsv.op("@@")(query))
+            .group_by(Paper.title)
+            .order_by(func.count().desc(), Paper.title)
+        )
+        if paper_ids:
+            statement = statement.where(Paper.id.in_(paper_ids))
+        counts = session.execute(statement).all()
+        if not counts:
+            continue
+        title, top = counts[0]
+        runner_up = counts[1][1] if len(counts) > 1 else 0
+        owned = top >= MIN_TERM_CHUNKS and top >= MIN_TERM_RATIO * runner_up
+        if owned and title not in owners:
+            owners.append(title)
+        if len(owners) == MAX_EXPANSION_TITLES:
+            break
+    return owners
+
+
+def paper_titles(session: Session, paper_ids: list[uuid.UUID] | None = None) -> list[str]:
+    statement = select(Paper.title).order_by(Paper.title)
+    if paper_ids:
+        statement = statement.where(Paper.id.in_(paper_ids))
+    return list(session.scalars(statement).all())
 
 
 _TERM = re.compile(r"\W+")

@@ -1,0 +1,852 @@
+{
+  "kind": "qa",
+  "started_at": "2026-12-02T22:13:36.615342+00:00",
+  "dataset": {
+    "name": "nlp-core-qa",
+    "version": "1",
+    "path": "eval/qa_v1.json",
+    "sha256": "b0fc0f6dd4f6215fdbb8cfad5884e925de47ee97d2958224e20e6e7505142bbd",
+    "items": 50,
+    "answerable": 40,
+    "unanswerable": 10,
+    "labelers": [
+      "ai-assistant"
+    ],
+    "human_reviewed_items": 0
+  },
+  "corpus_manifest": {
+    "path": "eval/corpus.json",
+    "sha256": "6f5c0efa067f8a1439e6aae2d73786dcd4c834e62f0066d8df8d626759d02775"
+  },
+  "git": {
+    "commit": "92d728a1e3be2975d039b7dbdd1eb856b90f9190",
+    "dirty": true,
+    "untracked_files": 1
+  },
+  "hardware": {
+    "platform": "macOS-26.3-arm64-arm-64bit",
+    "processor": "arm",
+    "python": "3.12.14",
+    "power_source": "unknown"
+  },
+  "config": {
+    "default_top_k": 6,
+    "min_score": 0.3,
+    "max_context_chars": 12000,
+    "generation_model": "qwen2.5:3b",
+    "generation_options": {
+      "num_ctx": 4096,
+      "num_predict": 512,
+      "temperature": 0.0,
+      "seed": 0
+    },
+    "prompt_version": "qa-v1",
+    "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+    "retrieval": {
+      "search_mode": "hybrid_rerank",
+      "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+      "rrf_k": 60,
+      "candidate_multiplier": 4,
+      "dense_weight": 1.0,
+      "sparse_weight": 1.0,
+      "reranker_model": "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    }
+  },
+  "metrics": {
+    "answer_rate_answerable": 0.95,
+    "cited_relevant_rate_answerable": 0.75,
+    "cited_relevant_rate_of_answered": 0.7894736842105263,
+    "abstention_recall": 1.0,
+    "abstention_precision": 0.8333333333333334,
+    "false_answer_rate_unanswerable": 0.0,
+    "citation_validity_rate": 1.0,
+    "errors": 0,
+    "latency_ms_p50_warm": 15067.3,
+    "latency_ms_p95_warm": 18976.7,
+    "latency_ms_max": 23980.3,
+    "cold_start_latency_ms": [
+      17545.5,
+      19668.0,
+      15546.0
+    ]
+  },
+  "items": [
+    {
+      "id": "q001",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "h = 8 parallel attention layers, or heads."
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 15664.3,
+      "wall_ms": 15685.3,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q002",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "Our models are trained using the AdamW optimizer (Loshchilov and Hutter, 2017), with the following hyper-parameters: β1 = 0.9, β2 = 0.95."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": false,
+      "evidence_count": 6,
+      "latency_ms": 16565.6,
+      "wall_ms": 16578.0,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q003",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "BERT uniformly selects 15% of the input tokens for possible replacement."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": false,
+      "evidence_count": 6,
+      "latency_ms": 3186.0,
+      "wall_ms": 3203.8,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q004",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "BERTBASE (L=12, H=768, A=12, Total Parameters=110M)"
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 13897.3,
+      "wall_ms": 13908.8,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q005",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "We pretrain RoBERTa over the combined data with the same number of training steps as before (100K). In total, we pretrain over 160GB of text."
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 15666.4,
+      "wall_ms": 15681.5,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q006",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "To avoid using the same mask for each training instance in every epoch, training data was duplicated 10 times so that each sequence is masked in 10 different ways over the 40 epochs of training."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 18317.5,
+      "wall_ms": 18327.3,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q007",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "we introduce the “Colossal Clean Crawled Corpus” (C4), a data set consisting of hundreds of gigabytes of clean English text scraped from the web."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 5,
+      "latency_ms": 13931.5,
+      "wall_ms": 13944.3,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q008",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "All consecutive spans of dropped-out tokens are replaced by a single sentinel token."
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 13974.9,
+      "wall_ms": 13989.5,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q009",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "175.0B"
+      ],
+      "citations_total": 3,
+      "citations_valid": 3,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 15551.0,
+      "wall_ms": 15563.1,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q010",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "The context window length, in tokens, that the GPT-3 models use is 2048."
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 14430.1,
+      "wall_ms": 14444.6,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q011",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "The CBOW architecture predicts the current word based on the context, and the Skip-gram predicts surrounding words given the current word."
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 13678.5,
+      "wall_ms": 13691.0,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q012",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "it takes less than a day to learn high quality word vectors from a 1.6 billion words data set."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 14347.4,
+      "wall_ms": 14361.0,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q013",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "indeed the performance of a basic encoder–decoder deteriorates rapidly as the length of an input sentence increases. In order to address this issue, we introduce an extension to the encoder–decoder model which learns to align and translate jointly."
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 15996.5,
+      "wall_ms": 16008.0,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q014",
+      "kind": "answerable",
+      "status": "insufficient_evidence",
+      "reason": "The retrieved passages do not contain enough information to answer this question.",
+      "claims": [],
+      "citations_total": 0,
+      "citations_valid": 0,
+      "cited_relevant": false,
+      "evidence_count": 6,
+      "latency_ms": 11466.6,
+      "wall_ms": 11477.3,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q015",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "We were surprised by the extent of the improvement obtained by reversing the words in the source sentences. We conclude that it is important to find a problem encoding that has the greatest number of short term dependencies, as they make the learning problem much simpler. In particular, while we was"
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 14937.7,
+      "wall_ms": 14948.0,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q016",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "On the WMT’14 English to French translation task, we obtained a BLEU score of 34.81 by directly extracting translations from an ensemble of 5 deep LSTMs (with 384M parameters and 8,000 dimensional state each) using a simple left-to-right beam-search decoder."
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 16925.6,
+      "wall_ms": 16938.2,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q017",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "For each token tk, a L-layer biLM computes a set of representations Rk = {xLMk, −→hLMk,j, ←−hLMk,j | j = 1, . . . , L} = {hLMk,j | j = 0, . . . , L}, where hLMk,0 is the token layer and hLMk,j = [−→hLMk,j; ←−hLMk,j], for each biLSTM layer."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 17696.6,
+      "wall_ms": 17712.0,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q018",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "ELMo is a task specific combination of the intermediate layer representations in the biLM. For each token tk, a L-layer biLM computes a set of 2L + 1 representations Rk = {xLMk, −→hLMk,j, ←−hLMk,j | j = 1, . . . , L} = {hLMk,j | j = 0, . . . , L}, where hLMk,0 is the token layer and hLMk,j = [−→hLMk"
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": false,
+      "evidence_count": 6,
+      "latency_ms": 18976.7,
+      "wall_ms": 18989.4,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q019",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "ALBERT incorporates two parameter reduction techniques that lift the major obstacles in scaling pre-trained models."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 14515.8,
+      "wall_ms": 14530.8,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q020",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "We propose a loss based primarily on coherence. That is, for ALBERT, we use a sentence-order pre-diction (SOP) loss, which avoids topic prediction and instead focuses on modeling inter-sentence coherence."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 16534.1,
+      "wall_ms": 16547.6,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q021",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "DistilBERT has 40% fewer parameters than BERT and is 60% faster than BERT."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 15258.8,
+      "wall_ms": 15271.5,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q022",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "Among the 9 tasks, DistilBERT is always on par or improving over the ELMo baseline (up to 19 points of accuracy on STS-B). DistilBERT also compares surprisingly well to BERT, retaining 97% of the performance with 40% fewer parameters."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": false,
+      "evidence_count": 6,
+      "latency_ms": 16074.8,
+      "wall_ms": 16088.6,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q023",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "The RAG-Sequence model uses the same retrieved document to generate the complete sequence, while the RAG-Token model can predict each target token based on a different document."
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 16905.7,
+      "wall_ms": 16921.7,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q024",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "Each Wikipedia article is split into disjoint 100-word chunks, to make a total of 21M documents."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 14720.7,
+      "wall_ms": 14744.4,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q025",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "Finally, we explore in-batch negative training with additional “hard” negative passages that have high BM25 scores given the question, but do not contain the answer string (the bottom block). These additional passages are used as negative passages for all questions in the same batch."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 16142.1,
+      "wall_ms": 16157.5,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q026",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "the now standard BERT pretrained model (Devlin et al., 2019)"
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": false,
+      "evidence_count": 6,
+      "latency_ms": 12570.0,
+      "wall_ms": 12583.7,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q027",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "Finding the most similar pair in a collection of 10,000 sentences requires about 50 million inference computations (~65 hours) with BERT.",
+        "With SBERT, we were able to reduce the effort to about 5 seconds."
+      ],
+      "citations_total": 4,
+      "citations_valid": 4,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 18868.1,
+      "wall_ms": 18885.4,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q028",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "We experiment with three pool-\ning strategies: Using the output of the CLS-token, computing the mean of all output vectors (MEAN-strategy), and computing a max-over-time of the output vectors (MAX-strategy). The default configuration is MEAN."
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 23980.3,
+      "wall_ms": 24031.3,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q029",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "the expected log likelihood of a sequence w.r.t. all possible permutations of the factorization order."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": false,
+      "evidence_count": 6,
+      "latency_ms": 16034.8,
+      "wall_ms": 16047.5,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q030",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "we train on 512 TPU v3 chips for 500K steps with an Adam weight decay optimizer, linear learning rate decay, and a batch size of 8192, which takes about 5.5 days."
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": true,
+      "evidence_count": 5,
+      "latency_ms": 15067.3,
+      "wall_ms": 15081.9,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q031",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "BART is trained by corrupting documents and then optimizing a reconstruction loss—the cross-entropy between the decoder’s output and the original document."
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": false,
+      "evidence_count": 5,
+      "latency_ms": 16988.3,
+      "wall_ms": 17020.1,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q032",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "The BART models with text inﬁlling demonstrate the most consistently strong performance."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 5,
+      "latency_ms": 14637.8,
+      "wall_ms": 14651.0,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q033",
+      "kind": "answerable",
+      "status": "insufficient_evidence",
+      "reason": "The retrieved passages do not contain enough information to answer this question.",
+      "claims": [],
+      "citations_total": 0,
+      "citations_valid": 0,
+      "cited_relevant": false,
+      "evidence_count": 6,
+      "latency_ms": 14208.0,
+      "wall_ms": 14219.8,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q034",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "LoRA can reduce the number of trainable parameters by 10,000 times and the GPU memory requirement by 3 times."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 18536.7,
+      "wall_ms": 18550.7,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q035",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "we show that linear models with a rank constraint and a fast loss approximation can train on a billion words within ten minutes"
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 16167.0,
+      "wall_ms": 16191.6,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q036",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "Both models achieve a similar performance with a small hidden layer, but adding bi-grams gives us a significant boost in accuracy."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": false,
+      "evidence_count": 6,
+      "latency_ms": 15214.2,
+      "wall_ms": 15229.6,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q037",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "We adapt this algorithm for word segmentation."
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 13547.9,
+      "wall_ms": 13563.1,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q038",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "The subword NMT approach deals with rare and unknown words by encoding them as sequences of subword units. This is based on the intuition that various word classes are translatable via smaller units than words, for instance names (via character copying or transliteration), compounds (via composi- t"
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": true,
+      "evidence_count": 6,
+      "latency_ms": 16990.9,
+      "wall_ms": 17004.1,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q039",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "We use 2, 000 warmup 0\n200\n400\n600\n800\n1000 1200 1400\nBillion of tokens\n1.5\n1.6\n1.7\n1.8\n1.9\n2.0\n2.1\n2.2\nTraining loss\nLLaMA 7B\nLLaMA 13B\nLLaMA 33B\nLLaMA 65B\nFigure 1: Training loss over train tokens for the 7B,\n13B, 33B, and 65 models. LLaMA-33B and LLaMA-\n65B were trained on 1.4T tokens. The\nsmall"
+      ],
+      "citations_total": 1,
+      "citations_valid": 1,
+      "cited_relevant": true,
+      "evidence_count": 5,
+      "latency_ms": 23570.7,
+      "wall_ms": 23601.8,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q040",
+      "kind": "answerable",
+      "status": "answered",
+      "reason": null,
+      "claims": [
+        "To improve the training stability, we normalize the input of each transformer sub-layer, instead of normalizing the output. We use the RMSNorm normalizing function, introduced by Zhang and Sennrich (2019). SwiGLU activation function [PaLM]."
+      ],
+      "citations_total": 2,
+      "citations_valid": 2,
+      "cited_relevant": true,
+      "evidence_count": 4,
+      "latency_ms": 12025.8,
+      "wall_ms": 12041.4,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q041",
+      "kind": "unanswerable",
+      "status": "insufficient_evidence",
+      "reason": "The retrieved passages do not contain enough information to answer this question.",
+      "claims": [],
+      "citations_total": 0,
+      "citations_valid": 0,
+      "cited_relevant": null,
+      "evidence_count": 1,
+      "latency_ms": 4351.0,
+      "wall_ms": 4364.7,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q042",
+      "kind": "unanswerable",
+      "status": "insufficient_evidence",
+      "reason": "The retrieved passages do not contain enough information to answer this question.",
+      "claims": [],
+      "citations_total": 0,
+      "citations_valid": 0,
+      "cited_relevant": null,
+      "evidence_count": 6,
+      "latency_ms": 13963.7,
+      "wall_ms": 13975.6,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q043",
+      "kind": "unanswerable",
+      "status": "insufficient_evidence",
+      "reason": "The retrieved passages do not contain enough information to answer this question.",
+      "claims": [],
+      "citations_total": 0,
+      "citations_valid": 0,
+      "cited_relevant": null,
+      "evidence_count": 5,
+      "latency_ms": 10791.6,
+      "wall_ms": 10806.3,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q044",
+      "kind": "unanswerable",
+      "status": "insufficient_evidence",
+      "reason": "The retrieved passages do not contain enough information to answer this question.",
+      "claims": [],
+      "citations_total": 0,
+      "citations_valid": 0,
+      "cited_relevant": null,
+      "evidence_count": 5,
+      "latency_ms": 11658.8,
+      "wall_ms": 11673.3,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q045",
+      "kind": "unanswerable",
+      "status": "insufficient_evidence",
+      "reason": "The retrieved passages do not contain enough information to answer this question.",
+      "claims": [],
+      "citations_total": 0,
+      "citations_valid": 0,
+      "cited_relevant": null,
+      "evidence_count": 6,
+      "latency_ms": 13383.3,
+      "wall_ms": 13396.5,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q046",
+      "kind": "unanswerable",
+      "status": "insufficient_evidence",
+      "reason": "The retrieved passages do not contain enough information to answer this question.",
+      "claims": [],
+      "citations_total": 0,
+      "citations_valid": 0,
+      "cited_relevant": null,
+      "evidence_count": 1,
+      "latency_ms": 3440.0,
+      "wall_ms": 3451.4,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q047",
+      "kind": "unanswerable",
+      "status": "insufficient_evidence",
+      "reason": "The retrieved passages do not contain enough information to answer this question.",
+      "claims": [],
+      "citations_total": 0,
+      "citations_valid": 0,
+      "cited_relevant": null,
+      "evidence_count": 6,
+      "latency_ms": 16791.7,
+      "wall_ms": 16808.9,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q048",
+      "kind": "unanswerable",
+      "status": "insufficient_evidence",
+      "reason": "The retrieved passages do not contain enough information to answer this question.",
+      "claims": [],
+      "citations_total": 0,
+      "citations_valid": 0,
+      "cited_relevant": null,
+      "evidence_count": 6,
+      "latency_ms": 12706.2,
+      "wall_ms": 12722.9,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q049",
+      "kind": "unanswerable",
+      "status": "insufficient_evidence",
+      "reason": "The retrieved passages do not contain enough information to answer this question.",
+      "claims": [],
+      "citations_total": 0,
+      "citations_valid": 0,
+      "cited_relevant": null,
+      "evidence_count": 3,
+      "latency_ms": 7111.6,
+      "wall_ms": 7126.1,
+      "claim_verdicts": []
+    },
+    {
+      "id": "q050",
+      "kind": "unanswerable",
+      "status": "insufficient_evidence",
+      "reason": "The retrieved passages do not contain enough information to answer this question.",
+      "claims": [],
+      "citations_total": 0,
+      "citations_valid": 0,
+      "cited_relevant": null,
+      "evidence_count": 6,
+      "latency_ms": 16983.7,
+      "wall_ms": 17012.2,
+      "claim_verdicts": []
+    }
+  ]
+}

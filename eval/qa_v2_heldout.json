@@ -1,0 +1,697 @@
+{
+ "name": "nlp-core-qa-heldout",
+ "version": "2",
+ "corpus": "nlp-core v1 (eval/corpus.json)",
+ "items": [
+  {
+   "id": "q101",
+   "kind": "answerable",
+   "question": "What is the main contribution of the word2vec paper?",
+   "answer": "Two new model architectures for learning continuous word vectors from very large data sets.",
+   "evidence": [
+    {
+     "arxiv_id": "1301.3781",
+     "quote": "We propose two novel model architectures for computing continuous vector"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q102",
+   "kind": "answerable",
+   "question": "How long does word2vec take to learn word vectors from 1.6 billion words?",
+   "answer": "Less than a day.",
+   "evidence": [
+    {
+     "arxiv_id": "1301.3781",
+     "quote": "it takes less than a day to learn high quality word vectors from a 1.6 billion words data set"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q103",
+   "kind": "answerable",
+   "question": "What bottleneck does the Bahdanau attention paper identify in encoder-decoder models?",
+   "answer": "Encoding the source sentence into a fixed-length vector.",
+   "evidence": [
+    {
+     "arxiv_id": "1409.0473",
+     "quote": "we conjecture that the use of a ﬁxed-length vector is a bottleneck in improving the performance"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q104",
+   "kind": "answerable",
+   "question": "On which translation task did the jointly align-and-translate model match phrase-based systems?",
+   "answer": "English-to-French translation.",
+   "evidence": [
+    {
+     "arxiv_id": "1409.0473",
+     "quote": "the existing state-of-the-art phrase-based system on the task of English-to-French translation"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q105",
+   "kind": "answerable",
+   "question": "What BLEU score did the seq2seq LSTM of Sutskever et al. get on English to French?",
+   "answer": "34.8 BLEU on the WMT'14 test set.",
+   "evidence": [
+    {
+     "arxiv_id": "1409.3215",
+     "quote": "the translations produced by the LSTM achieve a BLEU score of 34.8 on the entire test set"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q106",
+   "kind": "answerable",
+   "question": "What simple trick improved the LSTM in the sequence to sequence learning paper?",
+   "answer": "Reversing the order of the words in the source sentences.",
+   "evidence": [
+    {
+     "arxiv_id": "1409.3215",
+     "quote": "reversing the order of the words in all source sentences (but not target sentences)"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q107",
+   "kind": "answerable",
+   "question": "What is the main contribution of the BPE subword units paper?",
+   "answer": "Open-vocabulary NMT by encoding rare and unknown words as sequences of subword units.",
+   "evidence": [
+    {
+     "arxiv_id": "1508.07909",
+     "quote": "capable of open-vocabulary translation by encoding rare and unknown words as"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q108",
+   "kind": "answerable",
+   "question": "How much do subword models improve English to Russian translation over the back-off dictionary?",
+   "answer": "Up to 1.3 BLEU.",
+   "evidence": [
+    {
+     "arxiv_id": "1508.07909",
+     "quote": "English→German and English→Russian by up to 1.1 and 1.3 BLEU, respectively"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q109",
+   "kind": "answerable",
+   "question": "How fast can fastText be trained?",
+   "answer": "On more than one billion words in less than ten minutes on a standard multicore CPU.",
+   "evidence": [
+    {
+     "arxiv_id": "1607.01759",
+     "quote": "We can train fastText on more than one billion words in less than ten minutes"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q110",
+   "kind": "answerable",
+   "question": "Which two tasks is fastText evaluated on?",
+   "answer": "Tag prediction and sentiment analysis.",
+   "evidence": [
+    {
+     "arxiv_id": "1607.01759",
+     "quote": "namely tag prediction and sentiment analysis"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q111",
+   "kind": "answerable",
+   "question": "What is the main contribution of the Transformer paper?",
+   "answer": "A network architecture based solely on attention, without recurrence or convolutions.",
+   "evidence": [
+    {
+     "arxiv_id": "1706.03762",
+     "quote": "based solely on attention mechanisms, dispensing with recurrence and convolutions entirely"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q112",
+   "kind": "answerable",
+   "question": "What BLEU does the Transformer achieve on WMT 2014 English-to-German?",
+   "answer": "28.4 BLEU.",
+   "evidence": [
+    {
+     "arxiv_id": "1706.03762",
+     "quote": "Our model achieves 28.4 BLEU on the WMT 2014"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q113",
+   "kind": "answerable",
+   "question": "What does ELMo stand for?",
+   "answer": "Embeddings from Language Models.",
+   "evidence": [
+    {
+     "arxiv_id": "1802.05365",
+     "quote": "For this reason, we call them ELMo"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q114",
+   "kind": "answerable",
+   "question": "Across how many NLP problems did ELMo improve the state of the art?",
+   "answer": "Six challenging NLP problems.",
+   "evidence": [
+    {
+     "arxiv_id": "1802.05365",
+     "quote": "the state of the art across six challenging NLP problems"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q115",
+   "kind": "answerable",
+   "question": "What does BERT stand for?",
+   "answer": "Bidirectional Encoder Representations from Transformers.",
+   "evidence": [
+    {
+     "arxiv_id": "1810.04805",
+     "quote": "which stands for Bidirectional Encoder Representations from Transformers"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q116",
+   "kind": "answerable",
+   "question": "What GLUE score did BERT reach?",
+   "answer": "80.5%.",
+   "evidence": [
+    {
+     "arxiv_id": "1810.04805",
+     "quote": "pushing the GLUE score to 80.5%"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q117",
+   "kind": "answerable",
+   "question": "What is the key idea of XLNet's pretraining objective?",
+   "answer": "Maximizing the expected likelihood over all permutations of the factorization order.",
+   "evidence": [
+    {
+     "arxiv_id": "1906.08237",
+     "quote": "maximizing the expected likelihood over all permutations of the factorization order"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q118",
+   "kind": "answerable",
+   "question": "On how many tasks does XLNet outperform BERT?",
+   "answer": "20 tasks.",
+   "evidence": [
+    {
+     "arxiv_id": "1906.08237",
+     "quote": "XLNet outperforms BERT on 20 tasks"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q119",
+   "kind": "answerable",
+   "question": "What did the RoBERTa study conclude about BERT?",
+   "answer": "BERT was undertrained and can match or exceed every model published after it.",
+   "evidence": [
+    {
+     "arxiv_id": "1907.11692",
+     "quote": "can match or exceed the performance of every model published after it"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q120",
+   "kind": "answerable",
+   "question": "Which BERT training objective does RoBERTa remove?",
+   "answer": "The next sentence prediction objective.",
+   "evidence": [
+    {
+     "arxiv_id": "1907.11692",
+     "quote": "removing the next sentence prediction objective"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q121",
+   "kind": "answerable",
+   "question": "How much faster is SBERT than BERT at finding the most similar sentence pair?",
+   "answer": "From 65 hours with BERT to about 5 seconds.",
+   "evidence": [
+    {
+     "arxiv_id": "1908.10084",
+     "quote": "from 65 hours with BERT / RoBERTa to about 5"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q122",
+   "kind": "answerable",
+   "question": "What network structures does Sentence-BERT use to produce sentence embeddings?",
+   "answer": "Siamese and triplet networks.",
+   "evidence": [
+    {
+     "arxiv_id": "1908.10084",
+     "quote": "siamese and triplet networks that is able to derive semantically meaningful"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q123",
+   "kind": "answerable",
+   "question": "What does ALBERT do to lower memory consumption?",
+   "answer": "Two parameter-reduction techniques.",
+   "evidence": [
+    {
+     "arxiv_id": "1909.11942",
+     "quote": "reduction techniques to lower memory consumption and increase the training speed of BERT"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q124",
+   "kind": "answerable",
+   "question": "What accuracy does ALBERT reach on RACE?",
+   "answer": "89.4%.",
+   "evidence": [
+    {
+     "arxiv_id": "1909.11942",
+     "quote": "the work we present here pushes it even higher to 89.4%"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q125",
+   "kind": "answerable",
+   "question": "How much smaller and faster is DistilBERT than BERT?",
+   "answer": "40% smaller and 60% faster while retaining 97% of its language understanding.",
+   "evidence": [
+    {
+     "arxiv_id": "1910.01108",
+     "quote": "reduce the size of a BERT model by 40%, while retaining 97% of its language understanding capabilities and being 60% faster"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q126",
+   "kind": "answerable",
+   "question": "Which losses does DistilBERT's triple loss combine?",
+   "answer": "Language modeling, distillation and cosine-distance losses.",
+   "evidence": [
+    {
+     "arxiv_id": "1910.01108",
+     "quote": "a triple loss combining language modeling, distillation and cosine-distance losses"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q127",
+   "kind": "answerable",
+   "question": "What is the main idea of the T5 paper?",
+   "answer": "A unified framework that casts every text problem into a text-to-text format.",
+   "evidence": [
+    {
+     "arxiv_id": "1910.10683",
+     "quote": "converts all text-based language problems into a text-to-text format"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q128",
+   "kind": "answerable",
+   "question": "Which new dataset did the T5 paper introduce?",
+   "answer": "The Colossal Clean Crawled Corpus (C4).",
+   "evidence": [
+    {
+     "arxiv_id": "1910.10683",
+     "quote": "Colossal Clean Crawled Corpus"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q129",
+   "kind": "answerable",
+   "question": "How is BART pretrained?",
+   "answer": "By corrupting text with a noising function and learning to reconstruct the original text.",
+   "evidence": [
+    {
+     "arxiv_id": "1910.13461",
+     "quote": "corrupting text with an arbitrary noising function"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q130",
+   "kind": "answerable",
+   "question": "How large are BART's gains on abstractive tasks?",
+   "answer": "Up to 6 ROUGE.",
+   "evidence": [
+    {
+     "arxiv_id": "1910.13461",
+     "quote": "with gains of up to 6 ROUGE"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q131",
+   "kind": "answerable",
+   "question": "By how much does DPR beat BM25 on passage retrieval?",
+   "answer": "9%-19% absolute in top-20 passage retrieval accuracy.",
+   "evidence": [
+    {
+     "arxiv_id": "2004.04906",
+     "quote": "greatly by 9%-19% absolute in terms of top-20 passage retrieval accuracy"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q132",
+   "kind": "answerable",
+   "question": "How are the embeddings learned in dense passage retrieval?",
+   "answer": "With a simple dual-encoder framework trained on a small number of questions and passages.",
+   "evidence": [
+    {
+     "arxiv_id": "2004.04906",
+     "quote": "learned from a small number of questions and passages by a simple dual"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q133",
+   "kind": "answerable",
+   "question": "What are the parametric and non-parametric memories in RAG?",
+   "answer": "A pre-trained seq2seq model and a dense vector index of Wikipedia.",
+   "evidence": [
+    {
+     "arxiv_id": "2005.11401",
+     "quote": "the parametric memory is a pre-trained seq2seq model and the non-parametric memory is a dense vector index of Wikipedia"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q134",
+   "kind": "answerable",
+   "question": "How many RAG formulations are compared?",
+   "answer": "Two: same passages for the whole sequence, or different passages per token.",
+   "evidence": [
+    {
+     "arxiv_id": "2005.11401",
+     "quote": "pare two RAG formulations, one which conditions on the same retrieved passages"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q135",
+   "kind": "answerable",
+   "question": "How many parameters does GPT-3 have?",
+   "answer": "175 billion.",
+   "evidence": [
+    {
+     "arxiv_id": "2005.14165",
+     "quote": "an autoregressive language model with 175 billion parameters"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q136",
+   "kind": "answerable",
+   "question": "Does GPT-3 use gradient updates for few-shot tasks?",
+   "answer": "No; it is applied without gradient updates or fine-tuning.",
+   "evidence": [
+    {
+     "arxiv_id": "2005.14165",
+     "quote": "applied without any gradient updates"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q137",
+   "kind": "answerable",
+   "question": "How does LoRA reduce the number of trainable parameters?",
+   "answer": "It freezes the pretrained weights and injects trainable rank decomposition matrices into each layer.",
+   "evidence": [
+    {
+     "arxiv_id": "2106.09685",
+     "quote": "injects trainable rank decomposition matrices into each layer of the Transformer architecture"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q138",
+   "kind": "answerable",
+   "question": "By how much does LoRA reduce trainable parameters compared to fine-tuning GPT-3?",
+   "answer": "By 10,000 times.",
+   "evidence": [
+    {
+     "arxiv_id": "2106.09685",
+     "quote": "reduce the number of trainable parameters by 10,000 times"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q139",
+   "kind": "answerable",
+   "question": "What is the main contribution of LLaMA?",
+   "answer": "Foundation models (7B-65B) trained only on publicly available data that are competitive with state of the art.",
+   "evidence": [
+    {
+     "arxiv_id": "2302.13971",
+     "quote": "possible to train state-of-the-art models using publicly"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q140",
+   "kind": "answerable",
+   "question": "Which model does LLaMA-13B outperform?",
+   "answer": "GPT-3 (175B) on most benchmarks.",
+   "evidence": [
+    {
+     "arxiv_id": "2302.13971",
+     "quote": "LLaMA-13B outperforms GPT-3 (175B) on most benchmarks"
+    }
+   ],
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed"
+  },
+  {
+   "id": "q141",
+   "kind": "unanswerable",
+   "question": "What is the carbon footprint of training ELMo?",
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed",
+   "notes": "Keyword check: 'carbon' absent from the ELMo paper."
+  },
+  {
+   "id": "q142",
+   "kind": "unanswerable",
+   "question": "Which GPU model was used to train word2vec?",
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed",
+   "notes": "Keyword check: 'GPU' absent from the word2vec paper."
+  },
+  {
+   "id": "q143",
+   "kind": "unanswerable",
+   "question": "What license are the BART model weights released under?",
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed",
+   "notes": "Keyword check: 'licen' absent from the BART paper."
+  },
+  {
+   "id": "q144",
+   "kind": "unanswerable",
+   "question": "How much did it cost in US dollars to train RoBERTa?",
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed",
+   "notes": "Keyword check: 'dollar' absent from the RoBERTa paper."
+  },
+  {
+   "id": "q145",
+   "kind": "unanswerable",
+   "question": "What BLEU score does DistilBERT achieve on English-German translation?",
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed",
+   "notes": "Keyword check: 'BLEU' absent from the DistilBERT paper."
+  },
+  {
+   "id": "q146",
+   "kind": "unanswerable",
+   "question": "Which reinforcement learning algorithm was used to fine-tune XLNet?",
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed",
+   "notes": "Keyword check: 'reinforcement' absent from the XLNet paper."
+  },
+  {
+   "id": "q147",
+   "kind": "unanswerable",
+   "question": "What is the inference latency of LLaMA-65B on a smartphone?",
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed",
+   "notes": "Keyword check: 'smartphone' absent from the LLaMA paper."
+  },
+  {
+   "id": "q148",
+   "kind": "unanswerable",
+   "question": "Which image encoder does the BPE subword paper use?",
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed",
+   "notes": "Keyword check: 'image' absent from the BPE paper."
+  },
+  {
+   "id": "q149",
+   "kind": "unanswerable",
+   "question": "Which robotics benchmarks were used to evaluate LoRA?",
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed",
+   "notes": "Keyword check: 'robot' absent from the LoRA paper."
+  },
+  {
+   "id": "q150",
+   "kind": "unanswerable",
+   "question": "What accuracy does fastText reach on ImageNet?",
+   "labeler": "ai-assistant",
+   "labeled_on": "2026-12-03",
+   "review_status": "unreviewed",
+   "notes": "Keyword check: 'ImageNet' absent from the fastText paper."
+  }
+ ]
+}
