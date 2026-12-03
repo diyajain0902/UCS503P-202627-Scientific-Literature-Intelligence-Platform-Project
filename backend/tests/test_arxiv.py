@@ -260,7 +260,27 @@ def test_client_search_sends_sanitized_query() -> None:
         return httpx.Response(200, content=FEED)
 
     results = _client(httpx.MockTransport(handler)).search("dense retrieval&max_results=999", 50)
-    assert len(results) == 2
-    params = seen[0].url.params
-    assert params["search_query"] == "all:dense AND all:retrieval AND all:max_results AND all:999"
-    assert params["max_results"] == "25"  # capped
+    assert len(results) == 2  # both queries return the same two papers; duplicates removed
+    phrase, keywords = (request.url.params for request in seen)
+    assert phrase["search_query"] == 'ti:"dense retrieval max_results 999"'
+    assert keywords["search_query"] == "all:dense AND all:retrieval AND all:max_results AND all:999"
+    assert phrase["max_results"] == keywords["max_results"] == "25"  # capped
+
+
+def test_title_phrase_query_keeps_stop_words_and_needs_two_terms() -> None:
+    from app.ingestion.arxiv import build_title_phrase_query
+
+    assert build_title_phrase_query("Attention Is All You Need") == 'ti:"Attention Is All You Need"'
+    assert build_title_phrase_query('say "hi" OR all:x') == 'ti:"say hi OR all x"'
+    assert build_title_phrase_query("transformers") is None
+
+
+def test_client_search_with_one_word_skips_the_title_phrase_query() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.params["search_query"])
+        return httpx.Response(200, content=FEED)
+
+    _client(httpx.MockTransport(handler)).search("transformers", 10)
+    assert seen == ["all:transformers"]  # one word: keyword search only
