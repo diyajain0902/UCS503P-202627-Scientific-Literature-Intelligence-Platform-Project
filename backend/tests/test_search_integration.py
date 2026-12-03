@@ -9,9 +9,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.container import Container
 from app.core.config import Settings
 from app.ingestion.chunking import ChunkingConfig
 from app.main import create_app
+from app.retrieval.search import papers_owning_terms
 from tests.fakes import FakeArxiv, make_pdf, make_test_container, synthetic_metadata
 
 pytestmark = pytest.mark.integration
@@ -152,3 +154,50 @@ def test_bm25_uses_the_stored_tsvector_index(sessions: sessionmaker[Session]) ->
         ).scalar_one()
     assert "gin (text_tsv)" in indexdef
     assert generated == "ALWAYS"
+
+
+NAMED = [
+    "NovaNet routes tokens with GraphX-2 blocks. GraphX-2 replaces dense layers. " * 3,
+    "Training NovaNet with GraphX-2 halves the compute. GraphX-2 also shortens convergence. " * 3,
+]
+CITING = ["Later work compares against GraphX-2 once and studies optimisers for other models. " * 3]
+
+
+@pytest.fixture
+def named_corpus(
+    sessions: sessionmaker[Session], database_url: str, tmp_path: Path
+) -> Iterator[Container]:
+    settings = Settings(database_url=database_url, ollama_base_url="http://127.0.0.1:1")
+    arxiv = FakeArxiv()
+    arxiv.add(synthetic_metadata("2101.00011", title="NovaNet: Routing Tokens"), make_pdf(NAMED))
+    arxiv.add(synthetic_metadata("2101.00012", title="Optimisers Revisited"), make_pdf(CITING))
+    container = make_test_container(
+        settings, sessions, tmp_path, arxiv=arxiv, chunking=ChunkingConfig(24, 4)
+    )
+    for arxiv_id in ("2101.00011", "2101.00012"):
+        job, _ = container.ingestion.request_arxiv_import(arxiv_id)
+        container.ingestion.run_job(job.id)
+    yield container
+    container.close()
+
+
+def test_a_paper_owns_the_model_names_its_text_uses(
+    named_corpus: Container, sessions: sessionmaker[Session]
+) -> None:
+    with sessions() as session:
+        assert papers_owning_terms(session, "What does GraphX-2 do?") == ["NovaNet: Routing Tokens"]
+        # A plain word is never treated as a paper name, however unevenly it is spread.
+        assert papers_owning_terms(session, "What does training do?") == []
+
+
+def test_qa_retrieval_adds_candidates_for_named_papers_only(named_corpus: Container) -> None:
+    search = named_corpus.search
+    named = search.search("What is the main idea of NovaNet?", 4, expand_titles=True)
+    assert named.expanded_titles == ("NovaNet: Routing Tokens",)
+    plain = search.search("What is the main idea of NovaNet?", 4)
+    assert plain.expanded_titles == ()
+    # Expansion only adds candidates: a hit's score never drops below its plain cosine.
+    plain_scores = {h.chunk.id: h.score for h in plain.hits}
+    for hit in named.hits:
+        if hit.chunk.id in plain_scores:
+            assert hit.score >= plain_scores[hit.chunk.id] - 1e-6  # pgvector computes in float32

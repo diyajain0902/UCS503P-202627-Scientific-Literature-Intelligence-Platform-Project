@@ -11,6 +11,7 @@ from app.retrieval.search import (
     ChunkHit,
     bm25_terms,
     dominant_paper,
+    looks_like_name,
     search_hybrid_chunks,
     title_aliases,
     titles_named_in,
@@ -182,3 +183,8 @@ def test_dominant_paper_needs_the_top_hit_and_two_thirds_of_hits() -> None:
     assert dominant_paper(_hits_from(a, a, a, b, b, b)) is None
     assert dominant_paper(_hits_from(b, a, a, a, a, a)) is None  # top hit from another paper
     assert dominant_paper(_hits_from(a)) is None
+
+
+def test_only_name_like_words_can_name_a_paper() -> None:
+    assert all(looks_like_name(t) for t in ["GPT-3", "T5", "fastText", "ELMo", "LoRA", "word2vec"])
+    assert not any(looks_like_name(t) for t in ["main", "Transformer", "score", "2017", "a"])
