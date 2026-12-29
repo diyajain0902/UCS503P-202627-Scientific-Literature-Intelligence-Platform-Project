@@ -1,4 +1,23 @@
-export const VIEWS = ['home', 'ask', 'library', 'compare', 'history', 'settings'] as const
+export const VIEWS = [
+  'home',
+  'ask',
+  'library',
+  'compare',
+  'history',
+  'settings',
+  'discover',
+  'alerts',
+  'projects',
+  'reader',
+  'references',
+  'matrix',
+  'research',
+  'graph',
+  'writing',
+  'claims',
+  'workspaces',
+  'invite',
+] as const
 export type View = (typeof VIEWS)[number]
 
 export type Route = { page: 'landing' } | { page: 'app'; view: View }

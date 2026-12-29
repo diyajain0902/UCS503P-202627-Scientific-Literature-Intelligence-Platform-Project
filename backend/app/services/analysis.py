@@ -85,7 +85,7 @@ class AnalysisService:
         self._per_query_k = per_query_k
         self._max_context_chars = max_context_chars
 
-    # ---- evidence ----------------------------------------------------------------------------
+    # ---- evidence -------------------------------------------------------------------------------
 
     def _papers(self, paper_ids: list[uuid.UUID]) -> list[Paper]:
         with self._sessions() as session:
@@ -123,7 +123,7 @@ class AnalysisService:
                 )
         return evidence
 
-    # ---- generation --------------------------------------------------------------------------
+    # ---- generation -----------------------------------------------------------------------------
 
     def _claims(
         self, system: str, instruction: str, evidence: list[_Evidence]
@@ -208,6 +208,7 @@ class AnalysisService:
         topic: str | None,
         evidence: list[_Evidence],
         produce: Any,
+        user_id: uuid.UUID | None = None,
     ) -> Analysis:
         started = time.perf_counter()
         config = {
@@ -225,6 +226,7 @@ class AnalysisService:
             evidence=[e.snapshot() for e in evidence],
             prompt_version=ANALYSIS_PROMPT_VERSION,
             config=config,
+            user_id=user_id,
         )
         try:
             if not evidence:
@@ -262,9 +264,9 @@ class AnalysisService:
             },
         )
 
-    # ---- use cases ---------------------------------------------------------------------------
+    # ---- use cases ------------------------------------------------------------------------------
 
-    def summarize(self, paper_id: uuid.UUID) -> Analysis:
+    def summarize(self, paper_id: uuid.UUID, user_id: uuid.UUID | None = None) -> Analysis:
         paper = self._papers([paper_id])[0]
         evidence = self._gather([(q, paper.id) for q in SUMMARY_QUERIES], self._per_query_k)
         return self._run(
@@ -273,9 +275,12 @@ class AnalysisService:
             None,
             evidence,
             lambda ev: self._claims(SUMMARY_SYSTEM, f"Summarise the paper '{paper.title}'.", ev),
+            user_id,
         )
 
-    def synthesize(self, topic: str, paper_ids: list[uuid.UUID]) -> Analysis:
+    def synthesize(
+        self, topic: str, paper_ids: list[uuid.UUID], user_id: uuid.UUID | None = None
+    ) -> Analysis:
         cleaned = " ".join(topic.split())
         if not cleaned:
             raise InvalidInputError("topic must contain text")
@@ -292,35 +297,40 @@ class AnalysisService:
             lambda ev: self._claims(
                 SYNTHESIS_SYSTEM, f"What do these papers say about: {cleaned}", ev
             ),
+            user_id,
         )
 
-    def extract(self, paper_id: uuid.UUID) -> Analysis:
+    def extract(self, paper_id: uuid.UUID, user_id: uuid.UUID | None = None) -> Analysis:
         paper = self._papers([paper_id])[0]
         queries = [(FIELD_QUERIES[f], paper.id) for f in EXTRACTION_FIELDS]
         evidence = self._gather(queries, self._per_query_k)
-        return self._run(AnalysisKind.EXTRACTION, [paper.id], None, evidence, self._fields)
+        return self._run(AnalysisKind.EXTRACTION, [paper.id], None, evidence, self._fields, user_id)
 
-    def latest(self, kind: AnalysisKind, paper_id: uuid.UUID) -> Analysis | None:
+    def latest(
+        self, kind: AnalysisKind, paper_id: uuid.UUID, user_id: uuid.UUID | None = None
+    ) -> Analysis | None:
+        conditions = [
+            Analysis.kind == kind.value,
+            Analysis.status != AnalysisStatus.ERROR.value,
+            Analysis.paper_ids.contains([str(paper_id)]),
+        ]
+        if user_id is not None:
+            conditions.append(Analysis.user_id == user_id)
         with self._sessions() as session:
             return session.scalars(
-                select(Analysis)
-                .where(
-                    Analysis.kind == kind.value,
-                    Analysis.status != AnalysisStatus.ERROR.value,
-                    Analysis.paper_ids.contains([str(paper_id)]),
-                )
-                .order_by(Analysis.created_at.desc())
-                .limit(1)
+                select(Analysis).where(*conditions).order_by(Analysis.created_at.desc()).limit(1)
             ).first()
 
-    def get(self, analysis_id: uuid.UUID) -> Analysis:
+    def get(self, analysis_id: uuid.UUID, user_id: uuid.UUID | None = None) -> Analysis:
         with self._sessions() as session:
             analysis = session.get(Analysis, analysis_id)
-        if analysis is None:
+        if analysis is None or (user_id is not None and analysis.user_id != user_id):
             raise NotFoundError(f"analysis {analysis_id} not found")
         return analysis
 
-    def compare(self, paper_ids: list[uuid.UUID], extract_missing: bool) -> dict[str, Any]:
+    def compare(
+        self, paper_ids: list[uuid.UUID], extract_missing: bool, user_id: uuid.UUID | None = None
+    ) -> dict[str, Any]:
         """Side-by-side extracted fields (FR-15). Never ranks; flags non-comparable results."""
         unique = list(dict.fromkeys(paper_ids))
         if not 2 <= len(unique) <= MAX_SYNTHESIS_PAPERS:
@@ -329,9 +339,9 @@ class AnalysisService:
         columns: list[dict[str, Any]] = []
         datasets: set[str] = set()
         for paper in papers:
-            extraction = self.latest(AnalysisKind.EXTRACTION, paper.id)
+            extraction = self.latest(AnalysisKind.EXTRACTION, paper.id, user_id)
             if extraction is None and extract_missing:
-                extraction = self.extract(paper.id)
+                extraction = self.extract(paper.id, user_id)
             fields: dict[str, dict[str, Any]] = {}
             if extraction is not None:
                 raw_fields = extraction.result.get("fields")

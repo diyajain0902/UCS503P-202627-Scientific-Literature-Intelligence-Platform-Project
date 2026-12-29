@@ -141,8 +141,17 @@ class QAService:
     # ---------------------------------------------------------------------------------------
 
     def ask(
-        self, question: str, top_k: int | None = None, paper_ids: list[uuid.UUID] | None = None
+        self,
+        question: str,
+        top_k: int | None = None,
+        paper_ids: list[uuid.UUID] | None = None,
+        *,
+        user_id: uuid.UUID | None = None,
+        allowed_paper_ids: list[uuid.UUID] | None = None,
+        project_id: uuid.UUID | None = None,
     ) -> Answer:
+        """``allowed_paper_ids``: the asker's access boundary (see ``SearchService.search``)."""
+        owner = (user_id, project_id)
         cleaned = " ".join(question.split())
         if not cleaned:
             raise InvalidInputError("question must contain text")
@@ -155,7 +164,9 @@ class QAService:
             raise InvalidInputError(f"top_k must be between 1 and {self._limits.max_top_k}")
 
         started = time.perf_counter()
-        retrieval = self._search.search(cleaned, k, paper_ids, expand_titles=True)
+        retrieval = self._search.search(
+            cleaned, k, paper_ids, expand_titles=True, allowed_paper_ids=allowed_paper_ids
+        )
         evidence = _select_evidence(
             retrieval.hits, self._limits.min_score, self._limits.max_context_chars
         )
@@ -165,15 +176,21 @@ class QAService:
 
         if not evidence:
             outcome = _Outcome(AnswerStatus.INSUFFICIENT_EVIDENCE, NO_RELEVANT_PASSAGES)
-            return self._persist(cleaned, k, paper_ids, outcome, [], config, retrieval, started)
+            return self._persist(
+                cleaned, k, paper_ids, outcome, [], config, retrieval, started, owner=owner
+            )
 
         try:
             outcome = self._generate(cleaned, evidence)
         except AppError as exc:
             failed = _Outcome(AnswerStatus.ERROR, exc.message)
-            self._persist(cleaned, k, paper_ids, failed, evidence, config, retrieval, started)
+            self._persist(
+                cleaned, k, paper_ids, failed, evidence, config, retrieval, started, owner=owner
+            )
             raise
-        return self._persist(cleaned, k, paper_ids, outcome, evidence, config, retrieval, started)
+        return self._persist(
+            cleaned, k, paper_ids, outcome, evidence, config, retrieval, started, owner=owner
+        )
 
     def _generate(self, question: str, evidence: list[_Evidence]) -> _Outcome:
         passages = [e.passage for e in evidence]
@@ -246,10 +263,18 @@ class QAService:
         config: dict[str, Any],
         retrieval: SearchResult,
         started: float,
+        owner: tuple[uuid.UUID | None, uuid.UUID | None] = (None, None),
     ) -> Answer:
         generation = outcome.generation
         checked = outcome.checked
-        query = Query(question=question, top_k=top_k, paper_ids=[str(p) for p in paper_ids or []])
+        user, project = owner
+        query = Query(
+            question=question,
+            top_k=top_k,
+            paper_ids=[str(p) for p in paper_ids or []],
+            user_id=user,
+            project_id=project,
+        )
         answer = Answer(
             id=uuid.uuid4(),
             query=query,
@@ -324,12 +349,15 @@ class QAService:
     # ---- reading
     # --------------------------------------------------------------------------------------
 
-    def get(self, answer_id: uuid.UUID) -> Answer:
+    def get(self, answer_id: uuid.UUID, user_id: uuid.UUID | None = None) -> Answer:
+        statement = select(Answer).where(Answer.id == answer_id)
+        if user_id is not None:
+            statement = statement.join(Query, Query.id == Answer.query_id).where(
+                Query.user_id == user_id
+            )
         with self._sessions() as session:
             answer = session.scalars(
-                select(Answer)
-                .where(Answer.id == answer_id)
-                .options(
+                statement.options(
                     selectinload(Answer.query),
                     selectinload(Answer.evidence),
                     selectinload(Answer.citations),
@@ -339,11 +367,32 @@ class QAService:
             raise NotFoundError(f"answer {answer_id} not found")
         return answer
 
-    def history(self, limit: int, offset: int) -> tuple[list[Answer], int]:
+    def history(
+        self,
+        limit: int,
+        offset: int,
+        user_id: uuid.UUID | None = None,
+        project_id: uuid.UUID | None = None,
+    ) -> tuple[list[Answer], int]:
+        conditions = []
+        if user_id is not None:
+            conditions.append(Query.user_id == user_id)
+        if project_id is not None:
+            conditions.append(Query.project_id == project_id)
         with self._sessions() as session:
-            total = session.scalar(select(func.count()).select_from(Answer)) or 0
+            total = (
+                session.scalar(
+                    select(func.count())
+                    .select_from(Answer)
+                    .join(Query, Query.id == Answer.query_id)
+                    .where(*conditions)
+                )
+                or 0
+            )
             answers = session.scalars(
                 select(Answer)
+                .join(Query, Query.id == Answer.query_id)
+                .where(*conditions)
                 .options(selectinload(Answer.query))
                 .order_by(Answer.created_at.desc(), Answer.id)
                 .limit(limit)

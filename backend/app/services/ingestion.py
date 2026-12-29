@@ -27,6 +27,7 @@ from app.db.models import (
     Paper,
     PaperSource,
 )
+from app.db.platform_models import LibraryItem
 from app.ingestion.arxiv import ArxivId, ArxivMetadata, ArxivSource
 from app.ingestion.chunking import ChunkingConfig, ChunkSpec, Tokenizer, chunk_document
 from app.ingestion.pdf import EXTRACTOR_VERSION, ExtractedDocument, extract_pdf, inspect_pdf
@@ -51,6 +52,12 @@ def _apply_metadata(paper: Paper, meta: ArxivMetadata) -> None:
     paper.categories = meta.categories
     paper.published_at = meta.published_at
     paper.source_updated_at = meta.updated_at
+    if meta.published_at is not None:
+        paper.year = meta.published_at.year
+    paper.url = paper.url or f"https://arxiv.org/abs/{meta.arxiv_id}"
+    paper.open_access = True
+    if "arxiv" not in (paper.provenance or []):
+        paper.provenance = [*(paper.provenance or []), "arxiv"]
 
 
 def clean_title(raw: str | None) -> str | None:
@@ -103,16 +110,28 @@ class IngestionService:
             )
         return [(meta, stored.get(meta.arxiv_id)) for meta in results]
 
-    # ---- requests -----------------------------------------------------------------------------
+    # ---- requests -------------------------------------------------------------------------------
 
-    def request_arxiv_import(self, raw_id: str) -> tuple[IngestionJob, bool]:
+    def request_arxiv_import(
+        self, raw_id: str, user_id: uuid.UUID | None = None
+    ) -> tuple[IngestionJob, bool]:
         """Create a queued job, or return the in-flight job for the same identifier."""
-        return self._request(JobKind.ARXIV_IMPORT, str(ArxivId.parse(raw_id)), None)
+        return self._request(JobKind.ARXIV_IMPORT, str(ArxivId.parse(raw_id)), None, user_id)
 
     def request_upload(
-        self, data: bytes, filename: str | None, title: str | None
+        self,
+        data: bytes,
+        filename: str | None,
+        title: str | None,
+        user_id: uuid.UUID | None = None,
+        target_paper_id: uuid.UUID | None = None,
     ) -> tuple[IngestionJob, bool]:
-        """Validate an uploaded PDF, store it under a content hash, and queue a job (FR-03)."""
+        """Validate an uploaded PDF, store it under a content hash, and queue a job (FR-03).
+
+        ``target_paper_id`` attaches the PDF to an existing metadata-only paper (the caller must
+        have checked access). A PDF already in the store is not duplicated: the uploader, who holds
+        the identical bytes, gets the existing paper in their library and a 409 naming it.
+        """
         if len(data) > self._max_pdf_bytes:
             raise DocumentRejectedError(
                 f"File is larger than the {self._max_pdf_bytes // (1024 * 1024)} MB limit"
@@ -126,33 +145,61 @@ class IngestionService:
                 .where(Document.sha256 == sha256)
             ).first()
         if existing is not None:
+            added = False
+            if user_id is not None:
+                with self._sessions() as session:
+                    if session.get(LibraryItem, (user_id, existing.id)) is None:
+                        session.add(LibraryItem(user_id=user_id, paper_id=existing.id))
+                        session.commit()
+                        added = True
+            suffix = "; it has been added to your library" if added else ""
             raise ConflictError(
-                f"This PDF is already in the corpus as '{existing.title}' (paper {existing.id})"
+                f"This PDF is already in the corpus as '{existing.title}' "
+                f"(paper {existing.id}){suffix}"
             )
+        if target_paper_id is not None:
+            with self._sessions() as session:
+                target = session.get(Paper, target_paper_id)
+                if target is None:
+                    raise NotFoundError(f"paper {target_paper_id} not found")
+                if target.document is not None:
+                    raise ConflictError("This paper already has a PDF")
+                title = title or target.title
         name = clean_title(title) or embedded_title or clean_title(filename) or "Untitled upload"
         self._store.save(sha256, data)
-        return self._request(JobKind.PDF_UPLOAD, sha256, name)
+        return self._request(JobKind.PDF_UPLOAD, sha256, name, user_id, target_paper_id)
 
-    def retry(self, job_id: uuid.UUID) -> tuple[IngestionJob, bool]:
+    def retry(
+        self, job_id: uuid.UUID, user_id: uuid.UUID | None = None
+    ) -> tuple[IngestionJob, bool]:
         """Re-queue a failed job (AC-17.2)."""
         with self._sessions() as session:
             job = session.get(IngestionJob, job_id)
-        if job is None:
+        if job is None or (user_id is not None and str(user_id) not in (job.requested_by or [])):
             raise NotFoundError(f"job {job_id} not found")
         if job.state != JobState.FAILED.value:
             raise ConflictError(f"Only failed jobs can be retried (job is {job.state})")
         if job.kind == JobKind.PDF_UPLOAD.value:
             if not self._store.exists(FileStore.key_for(job.source_ref)):
                 raise ConflictError("The uploaded file is no longer stored; upload it again")
-            return self._request(JobKind.PDF_UPLOAD, job.source_ref, job.display_name)
-        return self.request_arxiv_import(job.source_ref)
+            return self._request(
+                JobKind.PDF_UPLOAD, job.source_ref, job.display_name, user_id, job.target_paper_id
+            )
+        return self.request_arxiv_import(job.source_ref, user_id)
 
     def _request(
-        self, kind: JobKind, source_ref: str, display_name: str | None
+        self,
+        kind: JobKind,
+        source_ref: str,
+        display_name: str | None,
+        user_id: uuid.UUID | None = None,
+        target_paper_id: uuid.UUID | None = None,
     ) -> tuple[IngestionJob, bool]:
+        requester = [str(user_id)] if user_id is not None else []
         with self._sessions() as session:
             existing = self._active_job(session, source_ref)
             if existing is not None:
+                self._add_requester(session, existing, user_id)
                 return existing, False
             job = IngestionJob(
                 kind=kind.value,
@@ -160,6 +207,8 @@ class IngestionService:
                 source_ref=source_ref,
                 display_name=display_name,
                 attempts=0,
+                requested_by=requester,
+                target_paper_id=target_paper_id,
             )
             session.add(job)
             try:
@@ -169,8 +218,16 @@ class IngestionService:
                 existing = self._active_job(session, source_ref)
                 if existing is None:
                     raise
+                self._add_requester(session, existing, user_id)
                 return existing, False
             return job, True
+
+    @staticmethod
+    def _add_requester(session: Session, job: IngestionJob, user_id: uuid.UUID | None) -> None:
+        if user_id is not None and str(user_id) not in (job.requested_by or []):
+            job.requested_by = [*(job.requested_by or []), str(user_id)]
+            session.commit()
+            session.refresh(job)
 
     @staticmethod
     def _active_job(session: Session, source_ref: str) -> IngestionJob | None:
@@ -181,7 +238,7 @@ class IngestionService:
             )
         ).first()
 
-    # ---- execution ----------------------------------------------------------------------------
+    # ---- execution ------------------------------------------------------------------------------
 
     def run_job(self, job_id: uuid.UUID) -> None:
         """Execute a job to completion. Never raises; failures are recorded on the job."""
@@ -281,11 +338,20 @@ class IngestionService:
         prepared = self._prepare(job.id, self._store.read(key))
 
         def locate(session: Session) -> Paper:
+            if job.target_paper_id is not None:
+                target = session.get(Paper, job.target_paper_id)
+                if target is not None:
+                    # Attaching full text to a metadata-only paper keeps its bibliographic data.
+                    target.source = PaperSource.UPLOAD.value
+                    return target
             paper = Paper(
                 source=PaperSource.UPLOAD.value,
                 title=job.display_name or "Untitled upload",
                 authors=[],
                 categories=[],
+                keywords=[],
+                external_ids={},
+                provenance=["upload"],
             )
             session.add(paper)
             return paper
@@ -375,6 +441,11 @@ class IngestionService:
         job = session.get(IngestionJob, job_id)
         if job is None:
             raise RuntimeError(f"job {job_id} disappeared")
+        session.flush()
+        for raw in job.requested_by or []:
+            requester = uuid.UUID(raw)
+            if session.get(LibraryItem, (requester, paper_id)) is None:
+                session.add(LibraryItem(user_id=requester, paper_id=paper_id))
         job.paper_id = paper_id
         job.state = JobState.READY.value
         job.error = None

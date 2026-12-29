@@ -63,11 +63,42 @@ class PaperOut(BaseModel):
     page_count: int | None
     chunk_count: int
     created_at: datetime
+    # Bibliographic metadata (expansion). Null means unknown; never invented.
+    doi: str | None = None
+    venue: str | None = None
+    year: int | None = None
+    publication_type: str | None = None
+    volume: str | None = None
+    issue: str | None = None
+    pages: str | None = None
+    publisher: str | None = None
+    url: str | None = None
+    open_access: bool | None = None
+    citation_count: int | None = None
+    keywords: list[str] = Field(default_factory=list)
+    external_ids: dict[str, str] = Field(default_factory=dict)
+    provenance: list[str] = Field(default_factory=list)
+    has_full_text: bool = False
 
     @classmethod
     def of(cls, summary: PaperSummary) -> "PaperOut":
         paper = summary.paper
         return cls(
+            doi=paper.doi,
+            venue=paper.venue,
+            year=paper.year or (paper.published_at.year if paper.published_at else None),
+            publication_type=paper.publication_type,
+            volume=paper.volume,
+            issue=paper.issue,
+            pages=paper.pages,
+            publisher=paper.publisher,
+            url=paper.url,
+            open_access=paper.open_access,
+            citation_count=paper.citation_count,
+            keywords=paper.keywords or [],
+            external_ids=paper.external_ids or {},
+            provenance=paper.provenance or [],
+            has_full_text=summary.page_count is not None,
             id=paper.id,
             source=paper.source,
             arxiv_id=paper.arxiv_id,

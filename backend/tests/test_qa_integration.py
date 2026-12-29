@@ -27,6 +27,7 @@ from tests.fakes import (
     answer_json,
     make_pdf,
     make_test_container,
+    sign_in,
     synthetic_metadata,
 )
 
@@ -74,6 +75,7 @@ def _env(
         job, _ = container.ingestion.request_arxiv_import(arxiv_id)
         container.ingestion.run_job(job.id)
     with TestClient(create_app(container=container)) as client:
+        sign_in(client)
         yield Env(client, provider, container, sessions)
     container.close()
 

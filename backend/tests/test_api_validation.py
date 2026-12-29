@@ -1,14 +1,17 @@
 """API behaviour that must hold without a database: validation, errors, readiness."""
 
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.v1.deps import current_user
 from app.core.config import Settings
 from app.db.session import make_engine, make_session_factory
 from app.main import create_app
+from app.services.auth import AuthenticatedUser
 from tests.fakes import make_test_container
 
 # Port 1 on localhost refuses connections immediately: any accidental DB access fails fast.
@@ -25,7 +28,12 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
     )
     sessions = make_session_factory(make_engine(settings.database_url))
     container = make_test_container(settings, sessions, tmp_path)
-    with TestClient(create_app(container=container)) as test_client:
+    app = create_app(container=container)
+    # Input validation is under test here, not authentication (the database is unreachable).
+    app.dependency_overrides[current_user] = lambda: AuthenticatedUser(
+        uuid.uuid4(), "validator@example.test", "Validator"
+    )
+    with TestClient(app) as test_client:
         yield test_client
     container.close()
 

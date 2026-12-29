@@ -25,6 +25,7 @@ from tests.fakes import (
     answer_json,
     make_pdf,
     make_test_container,
+    sign_in,
     synthetic_metadata,
 )
 
@@ -58,6 +59,7 @@ def env(sessions: sessionmaker[Session], database_url: str, tmp_path: Path) -> I
         settings, sessions, storage, arxiv=arxiv, chunking=ChunkingConfig(32, 4)
     )
     with TestClient(create_app(container=container)) as client:
+        sign_in(client)
         yield Env(client, container, sessions, storage, arxiv)
     container.close()
 
@@ -85,7 +87,7 @@ def _files(env: Env) -> list[str]:
     return sorted(p.name for p in env.storage.iterdir()) if env.storage.exists() else []
 
 
-# ---- upload (FR-03) -----------------------------------------------------------------------------
+# ---- upload (FR-03) ----------------------------------------------------------------------------
 
 
 def test_upload_is_ingested_and_searchable(env: Env) -> None:
@@ -196,7 +198,7 @@ def test_scanned_upload_fails_job_and_discards_file(env: Env) -> None:
     assert _files(env) == []
 
 
-# ---- jobs and retry (FR-17) ---------------------------------------------------------------------
+# ---- jobs and retry (FR-17) --------------------------------------------------------------------
 
 
 def test_failed_job_can_be_retried(env: Env) -> None:
@@ -216,7 +218,7 @@ def test_failed_job_can_be_retried(env: Env) -> None:
     assert [j["state"] for j in env.client.get("/api/v1/jobs?state=failed").json()] == ["failed"]
 
 
-# ---- corpus browsing and deletion (FR-16) -------------------------------------------------------
+# ---- corpus browsing and deletion (FR-16) ------------------------------------------------------
 
 
 def test_filters_and_categories(env: Env) -> None:
@@ -259,7 +261,7 @@ def test_delete_removes_paper_chunks_file_and_keeps_history(env: Env) -> None:
     assert history["evidence"][0]["chunk_id"] is None and history["evidence"][0]["text"]
 
 
-# ---- discovery, stats, settings (FR-01, FR-22, FR-23) -------------------------------------------
+# ---- discovery, stats, settings (FR-01, FR-22, FR-23) ------------------------------------------
 
 
 def test_arxiv_search_marks_imported_papers(env: Env) -> None:

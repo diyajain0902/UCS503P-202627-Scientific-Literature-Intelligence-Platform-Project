@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AppShell } from './app/AppShell'
 import { parseRoute, routePath, type Route } from './app/route'
+import { AuthGate } from './features/auth/AuthGate'
 import { Landing } from './features/landing/Landing'
 
 /** Two pages without a router dependency: the landing page at "/" and the dashboard under "/app". */
@@ -33,12 +34,14 @@ function App() {
     )
 
   return (
-    <AppShell
-      view={route.view}
-      initialAddOpen={addOnOpen}
-      onNavigate={(view) => navigate({ page: 'app', view })}
-      onLanding={() => navigate({ page: 'landing' })}
-    />
+    <AuthGate>
+      <AppShell
+        view={route.view}
+        initialAddOpen={addOnOpen}
+        onNavigate={(view) => navigate({ page: 'app', view })}
+        onLanding={() => navigate({ page: 'landing' })}
+      />
+    </AuthGate>
   )
 }
 

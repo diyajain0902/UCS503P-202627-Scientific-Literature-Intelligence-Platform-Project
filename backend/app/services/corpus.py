@@ -3,12 +3,14 @@
 import uuid
 from dataclasses import dataclass, field
 
-from sqlalchemy import ColumnElement, and_, extract, func, select
+from sqlalchemy import ColumnElement, Text, and_, delete, exists, extract, func, or_, select, true
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.errors import InvalidInputError, NotFoundError
-from app.db.models import Answer, Chunk, Document, IngestionJob, Paper, PaperSource
+from app.db.models import Answer, Chunk, Document, IngestionJob, Paper, PaperSource, Query
+from app.db.platform_models import LibraryItem, WorkspacePaper
 from app.ingestion.storage import FileStore
+from app.services.access import accessible_paper_ids_query
 
 
 @dataclass(frozen=True)
@@ -26,15 +28,33 @@ class PaperFilter:
     category: str | None = None
     year: int | None = None
     title: str | None = None
+    user_id: uuid.UUID | None = None
+    """Restrict to papers this user may read (always set by the API)."""
+    author: str | None = None
+    venue: str | None = None
+    has_full_text: bool | None = None
 
     def conditions(self) -> list[ColumnElement[bool]]:
         conditions: list[ColumnElement[bool]] = []
+        if self.user_id is not None:
+            conditions.append(Paper.id.in_(accessible_paper_ids_query(self.user_id)))
+        if self.author:
+            escaped = self.author.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            conditions.append(func.cast(Paper.authors, Text()).ilike(f"%{escaped}%", escape="\\"))
+        if self.venue:
+            escaped = self.venue.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            conditions.append(Paper.venue.ilike(f"%{escaped}%", escape="\\"))
+        if self.has_full_text is not None:
+            has_doc = exists().where(Document.paper_id == Paper.id)
+            conditions.append(has_doc if self.has_full_text else ~has_doc)
         if self.source:
             conditions.append(Paper.source == self.source)
         if self.category:
             conditions.append(Paper.categories.contains([self.category]))
         if self.year:
-            conditions.append(extract("year", Paper.published_at) == self.year)
+            conditions.append(
+                or_(Paper.year == self.year, extract("year", Paper.published_at) == self.year)
+            )
         if self.title:
             escaped = self.title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             conditions.append(Paper.title.ilike(f"%{escaped}%", escape="\\"))
@@ -90,9 +110,12 @@ class CorpusService:
             total = session.scalar(count) or 0
             return self._summaries(session, conditions, limit, offset), int(total)
 
-    def get_paper(self, paper_id: uuid.UUID) -> PaperSummary:
+    def get_paper(self, paper_id: uuid.UUID, user_id: uuid.UUID | None = None) -> PaperSummary:
+        conditions: list[ColumnElement[bool]] = [Paper.id == paper_id]
+        if user_id is not None:
+            conditions.append(Paper.id.in_(accessible_paper_ids_query(user_id)))
         with self._sessions() as session:
-            found = self._summaries(session, [Paper.id == paper_id], 1, 0)
+            found = self._summaries(session, conditions, 1, 0)
         if not found:
             raise NotFoundError(f"paper {paper_id} not found")
         return found[0]
@@ -104,16 +127,19 @@ class CorpusService:
         title: str | None,
         authors: list[str] | None,
         abstract: str | None,
+        user_id: uuid.UUID | None = None,
     ) -> PaperSummary:
         """Edit title/authors/abstract on an uploaded paper (FR-16).
 
         arXiv metadata is canonical (fetched from arXiv at import time) and not user-editable here.
         """
+        if user_id is not None:
+            self.get_paper(paper_id, user_id)
         with self._sessions() as session:
             paper = session.get(Paper, paper_id)
             if paper is None:
                 raise NotFoundError(f"paper {paper_id} not found")
-            if paper.source != PaperSource.UPLOAD:
+            if paper.source not in (PaperSource.UPLOAD, PaperSource.METADATA):
                 raise InvalidInputError(
                     "only uploaded papers' metadata can be edited; arXiv metadata is canonical"
                 )
@@ -124,10 +150,12 @@ class CorpusService:
             if abstract is not None:
                 paper.abstract = abstract
             session.commit()
-        return self.get_paper(paper_id)
+        return self.get_paper(paper_id, user_id)
 
-    def delete_paper(self, paper_id: uuid.UUID) -> None:
-        """Delete a paper with its document, chunks, and stored file (AC-07.3, AC-16.2).
+    def delete_paper(self, paper_id: uuid.UUID, user_id: uuid.UUID | None = None) -> bool:
+        """Remove a paper from the user's library; delete it with its document, chunks, and stored
+        file once no library or workspace references it (AC-07.3, AC-16.2). Returns True if the
+        paper itself was deleted.
 
         Q&A history keeps its evidence snapshots (foreign keys become NULL).
         """
@@ -135,47 +163,95 @@ class CorpusService:
             paper = session.get(Paper, paper_id)
             if paper is None:
                 raise NotFoundError(f"paper {paper_id} not found")
+            if user_id is not None:
+                if session.get(LibraryItem, (user_id, paper_id)) is None:
+                    raise NotFoundError(f"paper {paper_id} not found")
+                session.execute(
+                    delete(LibraryItem).where(
+                        LibraryItem.user_id == user_id, LibraryItem.paper_id == paper_id
+                    )
+                )
+                still_used = session.scalar(
+                    select(
+                        exists().where(LibraryItem.paper_id == paper_id)
+                        | exists().where(WorkspacePaper.paper_id == paper_id)
+                    )
+                )
+                if still_used:
+                    session.commit()
+                    return False
             key = paper.document.storage_key if paper.document is not None else None
             session.delete(paper)
             session.commit()
         if key is not None:
             self._store.delete(key)
+        return True
 
-    def get_job(self, job_id: uuid.UUID) -> IngestionJob:
+    def get_job(self, job_id: uuid.UUID, user_id: uuid.UUID | None = None) -> IngestionJob:
         with self._sessions() as session:
             job = session.get(IngestionJob, job_id)
-        if job is None:
+        if job is None or (user_id is not None and str(user_id) not in (job.requested_by or [])):
             raise NotFoundError(f"job {job_id} not found")
         return job
 
-    def list_jobs(self, limit: int, state: str | None = None) -> list[IngestionJob]:
+    def list_jobs(
+        self, limit: int, state: str | None = None, user_id: uuid.UUID | None = None
+    ) -> list[IngestionJob]:
         with self._sessions() as session:
             statement = select(IngestionJob).order_by(
                 IngestionJob.created_at.desc(), IngestionJob.id
             )
+            if user_id is not None:
+                statement = statement.where(IngestionJob.requested_by.contains([str(user_id)]))
             if state:
                 statement = statement.where(IngestionJob.state == state)
             return list(session.scalars(statement.limit(limit)).all())
 
-    def categories(self) -> list[str]:
+    def categories(self, user_id: uuid.UUID | None = None) -> list[str]:
+        statement = select(func.jsonb_array_elements_text(Paper.categories).label("c")).distinct()
+        if user_id is not None:
+            statement = statement.where(Paper.id.in_(accessible_paper_ids_query(user_id)))
         with self._sessions() as session:
-            rows = session.execute(
-                select(func.jsonb_array_elements_text(Paper.categories).label("c")).distinct()
-            ).all()
+            rows = session.execute(statement).all()
         return sorted(str(r.c) for r in rows)
 
-    def stats(self) -> CorpusStats:
+    def stats(self, user_id: uuid.UUID | None = None) -> CorpusStats:
+        """Counts over the papers, jobs and answers visible to ``user_id`` (all if None)."""
+        papers_cond: list[ColumnElement[bool]] = []
+        jobs_cond: list[ColumnElement[bool]] = []
+        answers_cond: list[ColumnElement[bool]] = []
+        if user_id is not None:
+            papers_cond.append(Paper.id.in_(accessible_paper_ids_query(user_id)))
+            jobs_cond.append(IngestionJob.requested_by.contains([str(user_id)]))
+            answers_cond.append(
+                Answer.query_id.in_(select(Query.id).where(Query.user_id == user_id))
+            )
         with self._sessions() as session:
 
-            def grouped(column: ColumnElement[str]) -> dict[str, int]:
-                rows = session.execute(select(column, func.count()).group_by(column)).all()
+            def grouped(
+                column: ColumnElement[str], conditions: list[ColumnElement[bool]]
+            ) -> dict[str, int]:
+                statement = select(column, func.count()).group_by(column)
+                if conditions:
+                    statement = statement.where(and_(*conditions))
+                rows = session.execute(statement).all()
                 return {str(key): int(n) for key, n in rows}
 
+            doc_scope = (
+                select(Document.id)
+                .join(Paper, Paper.id == Document.paper_id)
+                .where(and_(*papers_cond) if papers_cond else true())
+            )
+            chunks = select(func.count()).select_from(Chunk).where(Chunk.document_id.in_(doc_scope))
+            pages = select(func.sum(Document.page_count)).where(Document.id.in_(doc_scope))
+            paper_count = select(func.count()).select_from(Paper)
+            if papers_cond:
+                paper_count = paper_count.where(and_(*papers_cond))
             return CorpusStats(
-                papers=int(session.scalar(select(func.count()).select_from(Paper)) or 0),
-                papers_by_source=grouped(Paper.source),  # type: ignore[arg-type]
-                chunks=int(session.scalar(select(func.count()).select_from(Chunk)) or 0),
-                pages=int(session.scalar(select(func.sum(Document.page_count))) or 0),
-                jobs_by_state=grouped(IngestionJob.state),  # type: ignore[arg-type]
-                answers_by_status=grouped(Answer.status),  # type: ignore[arg-type]
+                papers=int(session.scalar(paper_count) or 0),
+                papers_by_source=grouped(Paper.source, papers_cond),  # type: ignore[arg-type]
+                chunks=int(session.scalar(chunks) or 0),
+                pages=int(session.scalar(pages) or 0),
+                jobs_by_state=grouped(IngestionJob.state, jobs_cond),  # type: ignore[arg-type]
+                answers_by_status=grouped(Answer.status, answers_cond),  # type: ignore[arg-type]
             )

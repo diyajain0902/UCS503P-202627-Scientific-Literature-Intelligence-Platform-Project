@@ -7,7 +7,8 @@ from typing import Any, Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from app.api.v1.routes import ERRORS, ContainerDep
+from app.api.v1.deps import AIUserDep
+from app.api.v1.routes import ERRORS, ContainerDep, UserDep
 from app.core.errors import NotFoundError
 from app.db.models import Analysis, AnalysisKind
 
@@ -16,7 +17,7 @@ router = APIRouter(responses={**ERRORS, 504: ERRORS[503]}, tags=["analysis"])
 
 class AnalysisOut(BaseModel):
     id: uuid.UUID
-    kind: Literal["summary", "synthesis", "extraction"]
+    kind: Literal["summary", "synthesis", "extraction", "methodology"]
     paper_ids: list[uuid.UUID]
     topic: str | None
     status: Literal["completed", "insufficient_evidence", "error"]
@@ -68,37 +69,45 @@ class CompareOut(BaseModel):
 
 
 @router.post("/papers/{paper_id}/summary", response_model=AnalysisOut)
-def summarize(paper_id: uuid.UUID, container: ContainerDep) -> AnalysisOut:
-    return AnalysisOut.of(container.analysis.summarize(paper_id))
+def summarize(paper_id: uuid.UUID, container: ContainerDep, user: AIUserDep) -> AnalysisOut:
+    container.access.require_papers(user.id, [paper_id])
+    return AnalysisOut.of(container.analysis.summarize(paper_id, user.id))
 
 
 @router.post("/papers/{paper_id}/extraction", response_model=AnalysisOut)
-def extract(paper_id: uuid.UUID, container: ContainerDep) -> AnalysisOut:
-    return AnalysisOut.of(container.analysis.extract(paper_id))
+def extract(paper_id: uuid.UUID, container: ContainerDep, user: AIUserDep) -> AnalysisOut:
+    container.access.require_papers(user.id, [paper_id])
+    return AnalysisOut.of(container.analysis.extract(paper_id, user.id))
 
 
 @router.get("/papers/{paper_id}/latest/{kind}", response_model=AnalysisOut)
 def latest(
-    paper_id: uuid.UUID, kind: Literal["summary", "extraction"], container: ContainerDep
+    paper_id: uuid.UUID,
+    kind: Literal["summary", "extraction", "methodology"],
+    container: ContainerDep,
+    user: UserDep,
 ) -> AnalysisOut:
-    found = container.analysis.latest(AnalysisKind(kind), paper_id)
+    container.access.require_papers(user.id, [paper_id])
+    found = container.analysis.latest(AnalysisKind(kind), paper_id, user.id)
     if found is None:
         raise NotFoundError(f"no {kind} for paper {paper_id} yet")
     return AnalysisOut.of(found)
 
 
 @router.post("/synthesis", response_model=AnalysisOut)
-def synthesize(body: SynthesisRequest, container: ContainerDep) -> AnalysisOut:
-    return AnalysisOut.of(container.analysis.synthesize(body.topic, body.paper_ids))
+def synthesize(body: SynthesisRequest, container: ContainerDep, user: AIUserDep) -> AnalysisOut:
+    container.access.require_papers(user.id, body.paper_ids)
+    return AnalysisOut.of(container.analysis.synthesize(body.topic, body.paper_ids, user.id))
 
 
 @router.post("/compare", response_model=CompareOut)
-def compare(body: CompareRequest, container: ContainerDep) -> CompareOut:
+def compare(body: CompareRequest, container: ContainerDep, user: AIUserDep) -> CompareOut:
+    container.access.require_papers(user.id, body.paper_ids)
     return CompareOut.model_validate(
-        container.analysis.compare(body.paper_ids, body.extract_missing)
+        container.analysis.compare(body.paper_ids, body.extract_missing, user.id)
     )
 
 
 @router.get("/analyses/{analysis_id}", response_model=AnalysisOut)
-def get_analysis(analysis_id: uuid.UUID, container: ContainerDep) -> AnalysisOut:
-    return AnalysisOut.of(container.analysis.get(analysis_id))
+def get_analysis(analysis_id: uuid.UUID, container: ContainerDep, user: UserDep) -> AnalysisOut:
+    return AnalysisOut.of(container.analysis.get(analysis_id, user.id))

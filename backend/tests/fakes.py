@@ -4,9 +4,12 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+import httpx
 import pymupdf
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -22,6 +25,9 @@ from app.services.ingestion import IngestionService
 from app.services.jobs import JobRunner
 from app.services.qa import QAService
 from app.services.search import SearchService
+
+if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
 
 DIMENSION = 384
 _WORD = re.compile(r"\S+")
@@ -125,21 +131,29 @@ class FakeProvider:
 
     model_name = "test-fake-llm"
 
-    def __init__(self, responses: list[str] | None = None, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        responses: list[str] | None = None,
+        error: Exception | None = None,
+        responder: "Callable[[GenerationRequest], str] | None" = None,
+    ) -> None:
         self.options: dict[str, object] = {"num_ctx": 4096, "temperature": 0.0}
         self.responses = list(responses or [])
         self.error = error
+        self.responder = responder
+        """Builds a reply from the request when no scripted response is queued."""
         self.requests: list[GenerationRequest] = []
 
     def generate(self, request: GenerationRequest) -> GenerationResult:
         self.requests.append(request)
         if self.error is not None:
             raise self.error
-        text = (
-            self.responses.pop(0)
-            if self.responses
-            else '{"status":"insufficient_evidence","claims":[]}'
-        )
+        if self.responses:
+            text = self.responses.pop(0)
+        elif self.responder is not None:
+            text = self.responder(request)
+        else:
+            text = '{"status":"insufficient_evidence","claims":[]}'
         return GenerationResult(
             text=text,
             model=self.model_name,
@@ -163,7 +177,10 @@ def make_test_container(
     arxiv: FakeArxiv | None = None,
     provider: FakeProvider | None = None,
     chunking: ChunkingConfig | None = None,
+    discovery_transport: httpx.BaseTransport | None = None,
 ) -> Container:
+    """Discovery providers get ``discovery_transport``; by default one that refuses every request,
+    so no test reaches the network by accident."""
     embedder = HashingEmbedder()
     store = FileStore(storage)
     ingestion = IngestionService(
@@ -178,7 +195,7 @@ def make_test_container(
     )
     search = SearchService(sessions, embedder, settings.search_max_top_k)
     llm = provider or FakeProvider()
-    return Container(
+    container = Container(
         settings=settings,
         session_factory=sessions,
         embedder=embedder,
@@ -188,4 +205,38 @@ def make_test_container(
         runner=JobRunner(1, ingestion.run_job),
         qa=QAService(sessions, search, llm, qa_limits(settings)),
         analysis=AnalysisService(sessions, search, llm),
+        provider=llm,
+        store=store,
+        extras={"discovery_transport": discovery_transport or httpx.MockTransport(_offline)},
     )
+    container.background.synchronous = True  # background jobs run inline, deterministically
+    return container
+
+
+def _offline(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("network disabled in tests", request=request)
+
+
+TEST_PASSWORD = "correct horse battery staple"  # noqa: S105 (synthetic test account)
+
+
+def sign_in(
+    client: "TestClient", email: str = "researcher@example.test", name: str = "Test Researcher"
+) -> dict[str, object]:
+    """Register (or log in) a synthetic test account and send its bearer token from now on."""
+    response = client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": TEST_PASSWORD, "display_name": name},
+    )
+    if response.status_code == 409:
+        response = client.post(
+            "/api/v1/auth/login", json={"email": email, "password": TEST_PASSWORD}
+        )
+    assert response.status_code in (200, 201), response.text
+    body: dict[str, object] = response.json()
+    client.headers["Authorization"] = f"Bearer {body['token']}"
+    return body
+
+
+def bearer(token: object) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}

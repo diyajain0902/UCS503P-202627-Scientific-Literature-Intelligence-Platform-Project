@@ -1,13 +1,17 @@
 """Composition root: builds long-lived services from settings. Tests build their own."""
 
 from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any
 
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
+from app.core.ratelimit import RateLimiter
 from app.db.session import make_engine, make_session_factory
 from app.generation.ollama import OllamaProvider
+from app.generation.provider import GenerationProvider
 from app.ingestion.arxiv import ArxivClient
 from app.ingestion.chunking import ChunkingConfig
 from app.ingestion.storage import FileStore
@@ -17,12 +21,19 @@ from app.retrieval.embedding import (
     required_input_tokens,
 )
 from app.retrieval.rerank import CrossEncoderReranker
+from app.services.access import AccessService
 from app.services.analysis import AnalysisService
+from app.services.auth import AuthService
+from app.services.background import BackgroundJobService
 from app.services.corpus import CorpusService
+from app.services.extraction import FieldExtractor
 from app.services.ingestion import IngestionService
 from app.services.jobs import JobRunner
+from app.services.llm import LLMService
+from app.services.projects import ProjectService
 from app.services.qa import QALimits, QAService
 from app.services.search import SearchService
+from app.services.workspaces import WorkspaceService
 
 
 @dataclass
@@ -40,12 +51,50 @@ class Container:
     engine: Engine | None = None
     arxiv: ArxivClient | None = None
     ollama: OllamaProvider | None = None
+    provider: GenerationProvider | None = None
+    """The generation provider shared by every AI feature (Ollama in production)."""
+    store: FileStore | None = None
     closed: bool = field(default=False)
+    # Expansion services, built in __post_init__ from the fields above (tests may override).
+    limiter: RateLimiter = field(default_factory=RateLimiter)
+    auth: AuthService = field(init=False)
+    access: AccessService = field(init=False)
+    projects: ProjectService = field(init=False)
+    workspaces: WorkspaceService = field(init=False)
+    background: BackgroundJobService = field(init=False)
+    llm: LLMService = field(init=False)
+    extractor: FieldExtractor = field(init=False)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        s = self.settings
+        sessions = self.session_factory
+        provider = self.provider or self.ollama
+        if provider is None:
+            raise ValueError("Container needs a generation provider")
+        self.provider = provider
+        self.auth = AuthService(sessions, timedelta(hours=s.session_ttl_hours), s.registration_open)
+        self.access = AccessService(sessions)
+        self.projects = ProjectService(sessions, self.access)
+        self.workspaces = WorkspaceService(
+            sessions, self.access, timedelta(hours=s.invitation_ttl_hours)
+        )
+        self.background = BackgroundJobService(sessions, s.background_workers)
+        self.llm = LLMService(provider, sessions, s.llm_max_retries, s.llm_task_options)
+        self.extractor = FieldExtractor(sessions, self.search, self.llm)
+        from app.services.platform import build_platform_services
+
+        build_platform_services(self)
 
     def close(self) -> None:
         if self.closed:
             return
         self.runner.shutdown(wait=False)
+        self.background.shutdown()
+        for closable in self.extras.values():
+            close = getattr(closable, "close", None)
+            if callable(close):
+                close()
         if self.arxiv is not None:
             self.arxiv.close()
         if self.ollama is not None:
@@ -126,6 +175,8 @@ def build_container(settings: Settings) -> Container:
         engine=engine,
         arxiv=arxiv,
         ollama=ollama,
+        provider=ollama,
+        store=store,
     )
 
 

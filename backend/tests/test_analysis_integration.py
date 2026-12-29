@@ -27,6 +27,7 @@ from tests.fakes import (
     answer_json,
     make_pdf,
     make_test_container,
+    sign_in,
     synthetic_metadata,
 )
 
@@ -67,6 +68,7 @@ def env(sessions: sessionmaker[Session], database_url: str, tmp_path: Path) -> I
         container.ingestion.run_job(job.id)
         ids.append(str(container.corpus.get_job(job.id).paper_id))
     with TestClient(create_app(container=container)) as client:
+        sign_in(client)
         yield Env(client, provider, sessions, ids[0], ids[1])
     container.close()
 

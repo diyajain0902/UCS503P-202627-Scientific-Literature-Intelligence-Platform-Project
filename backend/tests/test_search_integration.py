@@ -14,7 +14,7 @@ from app.core.config import Settings
 from app.ingestion.chunking import ChunkingConfig
 from app.main import create_app
 from app.retrieval.search import papers_owning_terms
-from tests.fakes import FakeArxiv, make_pdf, make_test_container, synthetic_metadata
+from tests.fakes import FakeArxiv, make_pdf, make_test_container, sign_in, synthetic_metadata
 
 pytestmark = pytest.mark.integration
 
@@ -40,6 +40,7 @@ def client(
         settings, sessions, tmp_path, arxiv=arxiv, chunking=ChunkingConfig(24, 4)
     )
     with TestClient(create_app(container=container)) as test_client:
+        sign_in(test_client)
         yield test_client
     container.close()
 
