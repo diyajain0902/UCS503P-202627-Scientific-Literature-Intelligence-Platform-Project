@@ -15,7 +15,8 @@ Last updated: 2026-12-30. Nothing has been committed yet; all work is in the wor
 |---|---|---|
 | Backend lint | `cd backend && uv run ruff check . && uv run ruff format --check .` | clean |
 | Backend types | `cd backend && uv run mypy` (strict) | clean, 133 files |
-| Backend tests (unit + PostgreSQL integration) | `SLIP_TEST_DATABASE_URL=… uv run pytest -m "not model and not network and not ollama and not e2e"` | **317 passed**, 24 deselected |
+| Backend tests (unit + PostgreSQL integration + real embedding/reranker models) | `SLIP_TEST_DATABASE_URL=… uv run pytest -m "not network and not ollama and not e2e"` | **321 passed**, 20 deselected |
+| Dependency audit (CI `dependency-audit` job) | `uvx pip-audit -r <uv export>` and `npm audit --audit-level=high` | no known vulnerabilities in either |
 | Live provider checks | `uv run pytest -m network tests/test_discovery_live.py` | 6 passed, 3 skipped (see feature 1) |
 | Frontend types | `cd frontend && npm run typecheck` | clean |
 | Frontend lint | `cd frontend && npm run lint` | 0 warnings, 0 errors |
@@ -25,9 +26,13 @@ Last updated: 2026-12-30. Nothing has been committed yet; all work is in the wor
 | LaTeX templates | `tectonic -X compile` on the generic, IEEE, ACM and Springer exports | all four compiled (manual; not in CI) |
 
 Baseline before the expansion: 147 backend unit + 86 integration + 47 frontend tests, all passing.
-`npm audit` reports 3 vulnerabilities (vite: critical; parse5 and undici: high) in development
-tooling. They are already present in the committed lockfile on `main` and are not introduced by
-this work; upgrading vite is a separate change.
+The `dependency-audit` CI job was already failing on `main`. pip-audit found 45 known
+vulnerabilities in certifi, filelock, opentelemetry-api, setuptools and transformers; npm audit
+found vite (critical), parse5 and undici (high). This branch upgrades them in the lockfiles to
+fixed versions: transformers 5.27.1, with huggingface-hub 2.8.0, tokenizers 0.23.3 and
+sentence-transformers 6.3.0, which it needs; vite 8.4.6, parse5 8.1.1, undici 8.14.1. The version
+ranges in `pyproject.toml` and `package.json` are unchanged. The tests that load the real
+embedding and reranker models pass on the upgraded stack.
 
 ### End-to-end browser check (manual, 2026-12-30)
 
@@ -126,4 +131,3 @@ Bugs found by this check and fixed, each with a regression test or a CSS fix:
 2. Playwright smoke test for sign-in → import → matrix → claim check against the Docker stack.
 3. Shared rate-limit store (PostgreSQL or Redis) before running several API processes.
 4. Direct Zotero/Mendeley sync (file interchange works today); real SMTP delivery check.
-5. Upgrade vite to clear the `npm audit` findings (separate change; development tooling only).
