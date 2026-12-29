@@ -106,23 +106,29 @@ async function requestNoContent(path: string, init: RequestInit): Promise<void> 
   await request<unknown>(path, init, [], false)
 }
 
+/** Fired when the session cookie is missing or expired, so the app can show the sign-in page. */
+export const UNAUTHORIZED_EVENT = 'slip:unauthorized'
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
+  const headers: Record<string, string> = { 'X-SLIP-CSRF': '1' }
+  // JSON bodies are strings; FormData sets its own multipart boundary header.
+  if (typeof init?.body === 'string') headers['Content-Type'] = 'application/json'
+  try {
+    // The session is an HttpOnly cookie; X-SLIP-CSRF proves the request came from this app.
+    return await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'same-origin' })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new ApiError(0, 'network_error', 'Cannot reach the backend API')
+  }
+}
+
 async function request<T>(
   path: string,
   init?: RequestInit,
   acceptStatuses: number[] = [],
   parseBody = true,
 ): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(`${API_BASE}${path}`, {
-      ...init,
-      // JSON bodies are strings; FormData sets its own multipart boundary header.
-      headers: typeof init?.body === 'string' ? { 'Content-Type': 'application/json' } : undefined,
-    })
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new ApiError(0, 'network_error', 'Cannot reach the backend API')
-  }
+  const response = await send(path, init)
   if (!response.ok && !acceptStatuses.includes(response.status)) {
     let code = 'http_error'
     let message = `Request failed with HTTP ${response.status}`
@@ -135,9 +141,54 @@ async function request<T>(
     } catch {
       // Non-JSON error body; keep the generic message.
     }
+    if (response.status === 401 && !path.startsWith('/auth/'))
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
     throw new ApiError(response.status, code, message)
   }
-  return (parseBody ? await response.json() : undefined) as T
+  if (!parseBody || response.status === 204) return undefined as T
+  return (await response.json()) as T
+}
+
+/** JSON request for the platform modules (src/api/platform.ts). */
+export function apiJson<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+  return request<T>(path, {
+    method,
+    signal,
+    body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
+  })
+}
+
+/** Downloads a file response (exports) and saves it under the server-provided name. */
+export async function apiDownload(path: string, fallbackName: string, method = 'GET', body?: unknown): Promise<void> {
+  const response = await send(path, {
+    method,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!response.ok) {
+    let message = `Download failed with HTTP ${response.status}`
+    try {
+      const data = (await response.json()) as { error?: { message?: string } }
+      if (data.error?.message) message = data.error.message
+    } catch {
+      // keep the generic message
+    }
+    throw new ApiError(response.status, 'download_failed', message)
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? ''
+  const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? fallbackName
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+/** URL of an authorised same-origin resource (the cookie is sent automatically). */
+export function apiUrl(path: string): string {
+  return `${API_BASE}${path}`
 }
 
 export const api = {

@@ -14,6 +14,7 @@ from alembic.config import Config
 from sqlalchemy import Engine, make_url, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.db.models import Base
 from app.db.session import make_engine, make_session_factory
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -46,6 +47,7 @@ def database_url() -> str:
 @pytest.fixture(scope="session")
 def migrated_engine(database_url: str) -> Iterator[Engine]:
     config = alembic_config(database_url)
+    _empty_tables(database_url)  # data left by a previous run would block guarded downgrades
     command.downgrade(config, "base")
     command.upgrade(config, "head")
     engine = make_engine(database_url)
@@ -53,13 +55,30 @@ def migrated_engine(database_url: str) -> Iterator[Engine]:
     engine.dispose()
 
 
+def _empty_tables(database_url: str) -> None:
+    engine = make_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            names = (
+                connection.execute(
+                    text(
+                        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
+                        "AND tablename <> 'alembic_version'"
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if names:
+                joined = ", ".join(f'"{n}"' for n in names)
+                connection.execute(text(f"TRUNCATE {joined} CASCADE"))
+    finally:
+        engine.dispose()
+
+
 @pytest.fixture
 def sessions(migrated_engine: Engine) -> sessionmaker[Session]:
+    tables = ", ".join(sorted(Base.metadata.tables))
     with migrated_engine.begin() as connection:
-        connection.execute(
-            text(
-                "TRUNCATE papers, documents, chunks, ingestion_jobs, queries, answers, analyses, "
-                "answer_evidence, answer_citations CASCADE"
-            )
-        )
+        connection.execute(text(f"TRUNCATE {tables} CASCADE"))
     return make_session_factory(migrated_engine)

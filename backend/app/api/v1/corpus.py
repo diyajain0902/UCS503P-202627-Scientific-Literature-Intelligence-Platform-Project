@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Query, Response, UploadFile, status
 from pydantic import BaseModel
 
-from app.api.v1.routes import ERRORS, ContainerDep
+from app.api.v1.routes import ERRORS, ContainerDep, UserDep
 from app.api.v1.schemas import JobOut
 from app.core.errors import DocumentRejectedError
 from app.db.models import JobState
@@ -67,9 +67,15 @@ class SettingsOut(BaseModel):
 async def upload_pdf(
     container: ContainerDep,
     response: Response,
+    user: UserDep,
     file: Annotated[UploadFile, File(description="A text-based PDF")],
     title: Annotated[str | None, Form(max_length=300)] = None,
+    paper_id: Annotated[
+        uuid.UUID | None, Form(description="attach to this metadata-only paper")
+    ] = None,
 ) -> JobOut:
+    if paper_id is not None:
+        container.access.require_papers(user.id, [paper_id])
     limit = container.settings.max_pdf_bytes
     data = bytearray()
     while block := await file.read(_READ_BLOCK):
@@ -78,7 +84,9 @@ async def upload_pdf(
             raise DocumentRejectedError(
                 f"File is larger than the {limit // (1024 * 1024)} MB limit"
             )
-    job, created = container.ingestion.request_upload(bytes(data), file.filename, title)
+    job, created = container.ingestion.request_upload(
+        bytes(data), file.filename, title, user.id, paper_id
+    )
     if created:
         container.runner.submit(job.id)
     else:
@@ -87,23 +95,32 @@ async def upload_pdf(
 
 
 @router.delete("/papers/{paper_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["corpus"])
-def delete_paper(paper_id: uuid.UUID, container: ContainerDep) -> Response:
-    container.corpus.delete_paper(paper_id)
+def delete_paper(paper_id: uuid.UUID, container: ContainerDep, user: UserDep) -> Response:
+    """Remove the paper from your library. It is deleted from the server (with its PDF and
+    index) only when no other library or workspace still holds it."""
+    container.corpus.delete_paper(paper_id, user.id)
+    container.auth.audit("paper.remove", user.id, "paper", paper_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/jobs", response_model=list[JobOut], tags=["ingestion"])
 def list_jobs(
     container: ContainerDep,
+    user: UserDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     state: Annotated[JobState | None, Query()] = None,
 ) -> list[JobOut]:
-    return [JobOut.of(j) for j in container.corpus.list_jobs(limit, state.value if state else None)]
+    return [
+        JobOut.of(j)
+        for j in container.corpus.list_jobs(limit, state.value if state else None, user.id)
+    ]
 
 
 @router.post("/jobs/{job_id}/retry", response_model=JobOut, status_code=202, tags=["ingestion"])
-def retry_job(job_id: uuid.UUID, container: ContainerDep, response: Response) -> JobOut:
-    job, created = container.ingestion.retry(job_id)
+def retry_job(
+    job_id: uuid.UUID, container: ContainerDep, response: Response, user: UserDep
+) -> JobOut:
+    job, created = container.ingestion.retry(job_id, user.id)
     if created:
         container.runner.submit(job.id)
     else:
@@ -114,6 +131,7 @@ def retry_job(job_id: uuid.UUID, container: ContainerDep, response: Response) ->
 @router.get("/arxiv/search", response_model=list[ArxivResultOut], tags=["ingestion"])
 def search_arxiv(
     container: ContainerDep,
+    user: UserDep,
     q: Annotated[str, Query(min_length=1, max_length=200)],
     max_results: Annotated[int, Query(ge=1, le=25)] = 10,
 ) -> list[ArxivResultOut]:
@@ -133,13 +151,13 @@ def search_arxiv(
 
 
 @router.get("/categories", response_model=list[str], tags=["corpus"])
-def categories(container: ContainerDep) -> list[str]:
-    return container.corpus.categories()
+def categories(container: ContainerDep, user: UserDep) -> list[str]:
+    return container.corpus.categories(user.id)
 
 
 @router.get("/stats", response_model=StatsOut, tags=["corpus"])
-def stats(container: ContainerDep) -> StatsOut:
-    s = container.corpus.stats()
+def stats(container: ContainerDep, user: UserDep) -> StatsOut:
+    s = container.corpus.stats(user.id)
     return StatsOut(
         papers=s.papers,
         papers_by_source=s.papers_by_source,
@@ -151,7 +169,7 @@ def stats(container: ContainerDep) -> StatsOut:
 
 
 @router.get("/settings", response_model=SettingsOut, tags=["health"])
-def settings_view(container: ContainerDep) -> SettingsOut:
+def settings_view(container: ContainerDep, user: UserDep) -> SettingsOut:
     s = container.settings
     qa = container.qa.describe()
     return SettingsOut(

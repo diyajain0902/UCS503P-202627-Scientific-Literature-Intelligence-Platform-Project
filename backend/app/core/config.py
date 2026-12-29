@@ -72,6 +72,56 @@ class Settings(BaseSettings):
     qa_min_score: float = Field(default=0.30, ge=-1.0, le=1.0)
     qa_max_context_chars: int = Field(default=12000, ge=1000)
 
+    # ---- Identity and security (expansion) ------------------------------------------------------
+    session_ttl_hours: int = Field(default=24 * 7, ge=1, le=24 * 90)
+    cookie_secure: bool = False
+    """Set true when served over HTTPS so the session cookie is never sent in clear text."""
+    registration_open: bool = True
+    """When false, only the very first account can self-register; others need an invitation."""
+    auth_rate_limit_per_minute: int = Field(default=10, ge=1, le=1000)
+    ai_rate_limit_per_minute: int = Field(default=30, ge=1, le=10000)
+    max_json_body_bytes: int = Field(default=2 * 1024 * 1024, ge=1024)
+    invitation_ttl_hours: int = Field(default=24 * 7, ge=1, le=24 * 60)
+
+    # ---- Background work and models -------------------------------------------------------------
+    background_workers: int = Field(default=2, ge=1, le=8)
+    llm_max_retries: int = Field(default=1, ge=0, le=3)
+    """Extra attempts when the model returns output that does not match the schema."""
+    llm_task_options: dict[str, dict[str, float | int]] = Field(default_factory=dict)
+    """Per-task generation overrides, e.g. {"literature_review": {"num_predict": 1024}}."""
+
+    # ---- Academic discovery providers (only search text / public IDs are sent) ------------------
+    discovery_timeout_seconds: float = Field(default=12.0, gt=0, le=60)
+    discovery_providers: list[str] = Field(
+        default_factory=lambda: [
+            "openalex",
+            "semantic_scholar",
+            "crossref",
+            "arxiv",
+            "pubmed",
+            "europepmc",
+            "core",
+        ]
+    )
+    contact_email: str | None = None
+    """Optional: sent to OpenAlex/Crossref/NCBI as the polite-pool contact. Not set by default."""
+    semantic_scholar_api_key: str | None = None
+    core_api_key: str | None = None
+    """CORE requires a (free) key; the provider is skipped when unset."""
+    ncbi_api_key: str | None = None
+
+    # ---- Alerts and email -----------------------------------------------------------------------
+    alerts_enabled: bool = True
+    alerts_interval_minutes: int = Field(default=360, ge=5, le=10080)
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None
+    smtp_starttls: bool = True
+    public_base_url: str = "http://localhost:8080"
+    """Used to build links in invitations and emails."""
+
     @model_validator(mode="after")
     def _check_consistency(self) -> "Settings":
         content_tokens = self.chunk_window_tokens - 2

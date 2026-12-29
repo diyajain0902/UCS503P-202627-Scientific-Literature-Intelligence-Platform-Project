@@ -43,6 +43,8 @@ class Base(DeclarativeBase):
 class PaperSource(enum.StrEnum):
     ARXIV = "arxiv"
     UPLOAD = "upload"
+    METADATA = "metadata"
+    """Imported from a discovery provider without full text (no document yet)."""
 
 
 class JobState(enum.StrEnum):
@@ -83,6 +85,7 @@ class Paper(Base):
         CheckConstraint(
             "arxiv_version IS NULL OR arxiv_version >= 1", name="ck_papers_arxiv_version"
         ),
+        Index("uq_papers_doi_lower", text("lower(doi)"), unique=True),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -95,6 +98,26 @@ class Paper(Base):
     categories: Mapped[list[str]] = mapped_column(JSONB, default=list)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Bibliographic metadata (expansion, migration 0007). NULL means "not known": never invented.
+    doi: Mapped[str | None] = mapped_column(String(255))
+    external_ids: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict)
+    """Provider identifiers, e.g. {"openalex": "W...", "s2": "...", "pmid": "..."}."""
+    venue: Mapped[str | None] = mapped_column(Text)
+    publication_type: Mapped[str | None] = mapped_column(String(64))
+    year: Mapped[int | None] = mapped_column(Integer)
+    volume: Mapped[str | None] = mapped_column(String(32))
+    issue: Mapped[str | None] = mapped_column(String(32))
+    pages: Mapped[str | None] = mapped_column(String(32))
+    publisher: Mapped[str | None] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(Text)
+    open_access: Mapped[bool | None] = mapped_column(Boolean)
+    citation_count: Mapped[int | None] = mapped_column(Integer)
+    keywords: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    provenance: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    """Providers that contributed metadata (e.g. ["openalex", "crossref"])."""
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -206,6 +229,12 @@ class IngestionJob(Base):
     )
     error: Mapped[str | None] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+    requested_by: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    """User IDs that asked for this import; each gets the paper in their library when ready."""
+    target_paper_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("papers.id", ondelete="SET NULL")
+    )
+    """For uploads that attach a PDF to an existing metadata-only paper."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -223,6 +252,13 @@ class Query(Base):
     question: Mapped[str] = mapped_column(Text)
     top_k: Mapped[int] = mapped_column(Integer)
     paper_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    """Asker; NULL only for history recorded before accounts existed (adopted by the first user)."""
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
@@ -340,6 +376,7 @@ class AnalysisKind(enum.StrEnum):
     SUMMARY = "summary"
     SYNTHESIS = "synthesis"
     EXTRACTION = "extraction"
+    METHODOLOGY = "methodology"
 
 
 class AnalysisStatus(enum.StrEnum):
@@ -379,4 +416,11 @@ class Analysis(Base):
     prompt_version: Mapped[str] = mapped_column(String(32))
     config: Mapped[dict[str, object]] = mapped_column(JSONB)
     latency_ms: Mapped[float] = mapped_column(Float)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# The expansion models share this metadata; import them so Alembic and the ORM see every table.
+from app.db import platform_models  # noqa: E402, F401

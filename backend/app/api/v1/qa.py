@@ -8,7 +8,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from app.api.v1.routes import ERRORS, ContainerDep
+from app.api.v1.deps import AIUserDep
+from app.api.v1.routes import ERRORS, ContainerDep, UserDep
 from app.core.errors import InvalidInputError
 from app.db.models import Answer
 
@@ -21,6 +22,8 @@ class QARequest(BaseModel):
     )
     top_k: int | None = Field(default=None, ge=1)
     paper_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
+    project_id: uuid.UUID | None = None
+    """Record the question in this project's AI conversation history."""
 
 
 class CitationOut(BaseModel):
@@ -143,21 +146,32 @@ class HistoryPage(BaseModel):
 
 
 @router.post("/qa", response_model=AnswerOut, summary="Answer a question from the corpus")
-def ask(body: QARequest, container: ContainerDep) -> AnswerOut:
+def ask(body: QARequest, container: ContainerDep, user: AIUserDep) -> AnswerOut:
     limit = container.settings.qa_max_question_chars
     if len(body.question) > limit:
         raise InvalidInputError(f"question must be at most {limit} characters")
-    answer = container.qa.ask(body.question, body.top_k, body.paper_ids)
+    if body.project_id is not None:
+        container.projects.require(user.id, body.project_id, "read")
+    answer = container.qa.ask(
+        body.question,
+        body.top_k,
+        body.paper_ids,
+        user_id=user.id,
+        allowed_paper_ids=container.access.paper_ids(user.id),
+        project_id=body.project_id,
+    )
     return AnswerOut.of(answer)
 
 
 @router.get("/qa", response_model=HistoryPage, summary="Recent questions and their outcomes")
 def history(
     container: ContainerDep,
+    user: UserDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+    project_id: Annotated[uuid.UUID | None, Query()] = None,
 ) -> HistoryPage:
-    answers, total = container.qa.history(limit, offset)
+    answers, total = container.qa.history(limit, offset, user.id, project_id)
     return HistoryPage(
         items=[
             HistoryItemOut(
@@ -177,5 +191,5 @@ def history(
 
 
 @router.get("/qa/{answer_id}", response_model=AnswerOut)
-def get_answer(answer_id: uuid.UUID, container: ContainerDep) -> AnswerOut:
-    return AnswerOut.of(container.qa.get(answer_id))
+def get_answer(answer_id: uuid.UUID, container: ContainerDep, user: UserDep) -> AnswerOut:
+    return AnswerOut.of(container.qa.get(answer_id, user.id))

@@ -7,7 +7,8 @@ instructor: Ms. Paramveer Kaur.
 Import papers from arXiv or upload PDFs. The assistant extracts text page by page, indexes it with local
 embeddings, and answers questions with a **local** Ollama model. Every claim cites the exact passage and page it
 came from; citations are checked on the server; and when the papers don't support an answer, it says so instead
-of guessing. No document or question leaves the machine (apart from arXiv downloads).
+of guessing. Documents, questions and drafts stay on the machine: the only outbound traffic is search text and public
+identifiers sent to academic metadata APIs (Discover, alerts, citation lookups) and arXiv / open-access PDF downloads.
 
 **MVP status (2026-10-09): MVP READY WITH DOCUMENTED LIMITATIONS.** See `docs/release/mvp-acceptance-report.md`
 and `docs/release/mvp-known-limitations.md`.
@@ -23,6 +24,25 @@ and `docs/release/mvp-known-limitations.md`.
 | Analysis | Paper summary, cross-paper synthesis, structured extraction, comparison table (FR-12–FR-15) |
 | Corpus | Browse, filter, details, delete; question history; dashboard; settings (FR-16, FR-18, FR-22, FR-23) |
 | Evaluation | Recall@k / MRR harness, Q&A metrics, CI retrieval gate (FR-19–FR-21) |
+
+### Platform expansion (2026-12-30)
+
+SLIP is now a multi-user research workspace organised into six modules. Every AI output is grounded in
+your library's passages with page citations, missing information is shown as "Not reported", and nothing is
+presented as definitive (gaps are "possible", the quality checker is "not a plagiarism score").
+
+| Module | Pages | What works |
+|--------|-------|------------|
+| Discover | Discover, Alerts | Federated search over OpenAlex, Semantic Scholar, Crossref, arXiv, PubMed, Europe PMC and CORE with deduplication, per-source status, filters, exact DOI/arXiv lookup, import, citation exploration (references / cited by / related), recommendations, saved searches, history; alerts with in-app notifications and optional e-mail digests |
+| Organise | Library, Projects, Reader, References | Projects with tasks, reading status and progress; collections; PDF reader (pdf.js) with highlights, notes, bookmarks and threaded comments; reference manager with 6 citation styles, BibTeX/RIS/CSL-JSON import and export, duplicate merge |
+| Understand | Ask, Compare, Matrix, Research & gaps | Literature matrix with cited cells and CSV/XLSX/PDF export; methodology comparison; evidence analysis (agreement / contradiction); trends; research-gap engine with evidence and human review |
+| Innovate | Knowledge graph | Graph of papers, authors, venues, concepts, datasets, methods and metrics (PostgreSQL, Cytoscape view); every relation labelled verified or AI-extracted with provenance |
+| Write | Writing, Claim check | Grounded proposal and literature-review drafts, section editor with version-conflict detection, writing assistant, citation suggestions, quality checker, DOCX/PDF/LaTeX (generic, IEEE, ACM, Springer) export; claim verification with six verdicts, evidence and reviewer override |
+| Collaborate | Workspaces, History | Accounts, workspaces with owner/admin/editor/viewer roles enforced on the server, invitations, shared papers, activity feed |
+
+Feature-by-feature status, tests and known limitations: `FEATURES_IMPLEMENTED.md` and `IMPLEMENTATION_STATUS.md`.
+On first start, open the app and **create an account** (the first account can always register; set
+`SLIP_REGISTRATION_OPEN=false` to make later accounts invitation-only). New settings are documented in `.env.example`.
 
 **Measured** (`docs/evaluation/rag-evaluation-report.md`): Recall@5 0.875 (target 0.80; 50 assistant-written,
 unreviewed labels), citation validity 1.00, 9/10 unanswerable questions abstained, warm Q&A p95 4.4–4.5 s (target

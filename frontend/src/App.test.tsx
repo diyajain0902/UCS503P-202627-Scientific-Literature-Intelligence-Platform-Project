@@ -9,6 +9,7 @@ const empty = () => json({ items: [], total: 0, limit: 20, offset: 0 })
 beforeEach(() => {
   window.history.replaceState(null, '', '/')
   mockFetch({
+    'GET /auth/me': () => json({ id: 'u1', email: 'reader@example.test', display_name: 'Test Reader', preferences: {} }),
     'GET /ready': () => json({ status: 'ready', checks: { database: { ok: true, detail: 'pgvector 0.8.0' } } }),
     'GET /stats': () =>
       json({ papers: 0, papers_by_source: {}, chunks: 0, pages: 0, jobs_by_state: {}, answers_by_status: {} }),
@@ -54,6 +55,7 @@ describe('App shell', () => {
   it('sends a question from Home to Ask', async () => {
     vi.unstubAllGlobals()
     const fetch = mockFetch({
+      'GET /auth/me': () => json({ id: 'u1', email: 'reader@example.test', display_name: 'Test Reader', preferences: {} }),
       'GET /ready': () => json({ status: 'ready', checks: {} }),
       'GET /stats': () =>
         json({ papers: 1, papers_by_source: {}, chunks: 1, pages: 1, jobs_by_state: {}, answers_by_status: {} }),

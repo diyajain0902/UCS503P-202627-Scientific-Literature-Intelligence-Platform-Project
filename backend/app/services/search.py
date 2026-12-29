@@ -91,6 +91,15 @@ class SearchService:
             config["reranker_model"] = self._reranker.model_name if self._reranker else None
         return config
 
+    def validate(self, query: str, top_k: int) -> str:
+        """Cheap input checks (no database); returns the whitespace-normalised query."""
+        cleaned = " ".join(query.split())
+        if not cleaned:
+            raise InvalidInputError("query must contain text")
+        if not 1 <= top_k <= self._max_top_k:
+            raise InvalidInputError(f"top_k must be between 1 and {self._max_top_k}")
+        return cleaned
+
     def search(
         self,
         query: str,
@@ -98,12 +107,12 @@ class SearchService:
         paper_ids: list[uuid.UUID] | None = None,
         search_mode: str | None = None,
         expand_titles: bool = False,
+        allowed_paper_ids: list[uuid.UUID] | None = None,
     ) -> SearchResult:
-        cleaned = " ".join(query.split())
-        if not cleaned:
-            raise InvalidInputError("query must contain text")
-        if not 1 <= top_k <= self._max_top_k:
-            raise InvalidInputError(f"top_k must be between 1 and {self._max_top_k}")
+        """``allowed_paper_ids`` is the access boundary (the papers the caller may read). It is
+        applied outside every other scoping rule, so title scoping (ADR-0009) behaves exactly as
+        before *within* the boundary. ``None`` means no boundary (internal callers, evaluation)."""
+        cleaned = self.validate(query, top_k)
 
         mode = search_mode or self._search_mode
         if mode not in {"dense", "bm25", "hybrid", "hybrid_rerank"}:
@@ -113,6 +122,15 @@ class SearchService:
             )
 
         started = time.perf_counter()
+        boundary: list[uuid.UUID] | None = None
+        if allowed_paper_ids is not None:
+            allowed = set(allowed_paper_ids)
+            if paper_ids:
+                paper_ids = [pid for pid in paper_ids if pid in allowed]
+            if not allowed or (paper_ids is not None and not paper_ids):
+                return SearchResult(hits=[], embedding_model=self._embedder.model_name, took_ms=0.0)
+            boundary = list(allowed)
+        restrict = paper_ids or boundary
 
         named: list[str] = []
         named_ids: list[uuid.UUID] = []
@@ -121,12 +139,12 @@ class SearchService:
         with self._sessions() as session:
             self._require_supported_pgvector(session)
             if expand:
-                rows = paper_rows(session, paper_ids)
+                rows = paper_rows(session, restrict)
                 titles = [title for _, title in rows]
                 named = [title for title in titles if title.casefold() in folded]
                 for title in [
                     *titles_named_in(cleaned, titles),
-                    *papers_owning_terms(session, cleaned, paper_ids),
+                    *papers_owning_terms(session, cleaned, restrict),
                 ]:
                     if title not in named:
                         named.append(title)
@@ -136,7 +154,7 @@ class SearchService:
         # A question that names papers is answered from those papers: a passage from another
         # paper cannot say how much energy training *DistilBERT* used (measured wrong-paper
         # answers, ADR-0009). An explicit paper filter from the caller always wins.
-        scope = paper_ids or named_ids or None
+        scope = paper_ids or named_ids or boundary
         vector = self._embedder.embed([cleaned])[0]
         candidates = self._candidates(cleaned, vector, top_k, scope, mode)
         expanded: list[str] = []

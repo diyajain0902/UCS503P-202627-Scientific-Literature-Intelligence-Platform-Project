@@ -9,11 +9,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api.v1 import analyses, corpus, health, qa, routes
+from app.api.v1 import analyses, auth, corpus, health, qa, routes
+from app.api.v1.platform_routers import include_platform_routers
 from app.container import Container, build_container
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError, register_error_handlers
 from app.core.logging import RequestIdMiddleware, configure_logging
+from app.core.middleware import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.services.jobs import fail_interrupted_jobs
 
 logger = logging.getLogger(__name__)
@@ -51,8 +53,12 @@ def create_app(settings: Settings | None = None, container: Container | None = N
         if owned:
             try:
                 fail_interrupted_jobs(active.session_factory)
+                active.background.fail_interrupted()
             except Exception:
                 logger.exception("startup_job_recovery_failed")
+            scheduler = active.extras.get("scheduler")
+            if scheduler is not None:
+                scheduler.start()
             threading.Thread(target=_warm_up_models, args=(active,), daemon=True).start()
         try:
             yield
@@ -72,16 +78,20 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Content-Type"],
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+        allow_headers=["Content-Type", "Authorization", "X-SLIP-CSRF"],
     )
+    app.add_middleware(BodySizeLimitMiddleware, max_json_bytes=settings.max_json_body_bytes)
+    app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(RequestIdMiddleware)
     register_error_handlers(app)
     app.include_router(health.router, prefix="/api/v1")
+    app.include_router(auth.router, prefix="/api/v1")
     app.include_router(routes.router, prefix="/api/v1")
     app.include_router(qa.router, prefix="/api/v1")
     app.include_router(corpus.router, prefix="/api/v1")
     app.include_router(analyses.router, prefix="/api/v1")
+    include_platform_routers(app)
     return app
 
 
